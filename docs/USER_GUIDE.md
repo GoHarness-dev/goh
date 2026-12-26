@@ -340,11 +340,12 @@ prototype: `submission-evidence`, `recoverable-compression`, `retrieval-expansio
 `task-recitation`, `sectioned-summary` (compaction summaries under fixed headings) or `independent-review` (a fresh read-only subagent reviews the changes once before the run ends; a failing verdict goes back to the model once) or `tainted-approvals` (after a run reads web, search or MCP output, session approvals of `webfetch` and `websearch` ask again for the rest of the run; `--allow` grants still apply) or `ranked-map` (`repo_map` orders files by PageRank over name references, so its limit keeps the most-referenced code; a project too large for the session-start file list gets the top of that map instead) or `drop-superseded` (automatic compaction first drops older writes and edits of files the model has since written again in full; the journal keeps them). All are off by
 default; see [experiments](BENCHMARKS.md).
 
-`run_finished` carries `outcome` (`verified`, `unverified`, `no_changes`, `failed_verification`)
+`run_finished` carries `outcome` (`verified`: the check you configured passed; `checked`: a check the
+model chose passed, which proves only what that check tests; `unverified`, `no_changes`, `failed_verification`)
 and, additively, `verification_detail`: `change_tracking` (`known`, or `unknown` when the project
 is too large or unreadable to fingerprint; the configured verifier then runs after any command
 that may write) and `evidence` (the check behind the outcome: `source` `shell` or `configured`,
-`command`, `kind` `test`/`build`/`assert`/`run`/`custom`, `scope`, `passed`, `exit_code`,
+`command`, `summary` in words, `kind` `test`/`build`/`assert`/`run`/`custom`, `scope`, `passed`, `exit_code`,
 `revision`). Only a recognized check counts as verification: a test runner, an explicit assertion,
 or running the program, judged by the program each part of the
 command runs (so `echo "go test"` is not a test), and a test run whose output says it ran no tests
@@ -352,7 +353,9 @@ does not count. A build, lint or type check alone leaves the run `unverified`: i
 `evidence` of kind `build`, but shows only that the code compiles. `pwd`, `ls` or `git status` are not checks. The configured verifier runs as a journaled
 effect: if it is interrupted or its cleanup is uncertain, the run stops and the next one needs
 `--acknowledge-uncertain`. A verifier that changes files is run once more on its own result; if it
-changes files again, the outcome is `unverified`.
+changes files again, the outcome is `unverified`. `files` lists what the run `created`, `modified` and
+`deleted`, `missing_files` the files the request names that do not exist, and `requests` of `max_requests`
+the model requests used.
 
 ### Several tasks at once
 
@@ -598,12 +601,14 @@ passed after the last change; only a build, lint or type check did; the passing 
 only passing tests were picked by name (`go test -run`, `pytest -k` or `::`, `jest -t`,
 `cargo test NAME` and similar), in which case it is asked to run the full tests of what it changed.
 A run that changed only documents or data is asked to compare them with the request instead.
-`"completion_check": false` turns the reminder off.
+It is also reminded once of files the request names that do not exist, and of files the request says must
+stay as they are but that changed. `"completion_check": false` turns the reminder off.
 
 Run budgets (child tasks count against the parent):
 
 | Field | Limit |
 | --- | --- |
+| `max_turns` | Model requests per run (default 64), with summaries and resends; the last is for a closing reply. A child task has its own |
 | `max_tool_calls` | Tool calls per run |
 | `max_run_seconds` | Wall time per run |
 | `max_run_tokens` | Input + output tokens as reported by the provider |

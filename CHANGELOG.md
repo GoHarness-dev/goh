@@ -6,7 +6,22 @@ Each entry lists user-visible changes; evidence for each is in
 
 ## Unreleased
 
+**Findings of the logged benchmark run** (no score measured yet)
+- **Changed:** `max_turns` counts every model request: summaries and resends too, not only turns. The last one is kept for a closing reply. A service that caps requests no longer cuts a run off before goh expects it. A subagent has its own limit.
+- **Changed:** `outcome` is `verified` only when the check you configured (`verify.command`) passed. A check the model chose gives the new `checked`, and `evidence.summary` says what it showed, such as "2 project tests passed". 21 of 25 runs called `verified` had failed the benchmark's grader.
+- When a run is almost out of requests or time, calls that ignore a file the request names and that does not exist yet are refused, at most three times. A run about to end without such a file is asked for it once.
+- A file the request says must stay as it is: the first try to change it is refused, a repeat goes through. Before a run ends, goh names protected files that changed anyway, and files nobody asked for.
+- The same failure for the third time, or a file put back and forth between two versions, is pointed out to the model, also with other calls in between.
+- After a compaction the model still has the current content of the files it works with. The text of a reply cut off at the output limit is kept.
+- A refused edit comes with the file's current content (up to 16 KB). Reading past the end of a file returns its last lines. Line numbers written as text are accepted. A failure hidden by a pipe (`cmd | head`) is reported. An unchanged `write_file` writes nothing and says so.
+- Commands have a scratch folder outside the project, `$GOH_SCRATCH`, removed with the session's jobs.
+- A command that uses three quarters of the machine's memory is stopped (macOS and Linux; a sandbox container has its own limit).
+- `run_finished` adds `files`, `missing_files`, `requests` and `max_requests`; new events `finishing` and `going_in_circles`.
+
 **Terminal app**
+- A run that changed files, missed one or ran out of budget ends with a summary: its files, what was proven, what is missing and why it stopped.
+- The status line ("step 12 of 64") and the sidebar show the request budget, and the time left with `max_run_seconds`.
+- Compactions, subagents, checks and other run events are sentences instead of raw JSON. A run going in circles says so while you can still steer it.
 - Dragging with the mouse selects text and copies it, without the sidebar or margins. goh takes the mouse for the wheel, which had made selecting impossible in most terminals. On a Mac, copying (also `/copy`) now works in Terminal.app, which ignores the usual clipboard sequence.
 - **Changed:** a new Ollama connection gets a 32,768-token context window. The old 8,192 had no room for goh's own instructions and tools, so even "hello" failed.
 - When a context window is too small, the error names its size and where to raise it. Run errors are shown once, as text, instead of twice with raw JSON.

@@ -8,6 +8,15 @@ for open gaps see [STATUS.md](STATUS.md).
 Unless an entry says otherwise, local runs are on macOS ARM64 (Apple M5 Pro) with the Go version
 pinned in `go.mod` at the time, and live inference used loopback fixtures.
 
+## Unreleased: findings of the logged run
+
+`request_limit_test.go`, `request_files_test.go`, `run_result_test.go`, `memory_test.go`, `shell_env_test.go` and
+`TestCutOffReplyKeepsItsText`. Full `go test ./...`, race on `internal/runtime`, `tools`, `platform`, `provider` and `tui`, vet for
+macOS, Linux and Windows, acceptance and all eight PTY suites pass (27 Dec 2026, macOS ARM64).
+The terminal app was driven in a pseudo-terminal with the scripted model at 80, 100 and 130 columns. No live
+inference, and no benchmark round: whether the finishing phase, the circle notes or the kept files raise a score is
+unknown. The memory limit was not run on Linux or in a container.
+
 ## Unreleased: cut-off replies, unreadable data files, stuck calls
 
 `TestDataProblem`, `TestDataProblemsSince`, `TestBrokenDataFilesAreReported`, `TestWriteFileNotesNeedlessRewrites`,

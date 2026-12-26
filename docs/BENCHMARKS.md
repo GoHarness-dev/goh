@@ -262,6 +262,12 @@ Each finding gets one row, from the logs to its measured result. A change that d
 | Seven of 20 runs told to stop repeating a call were still ended as stuck | [The repeated call's own text](https://arxiv.org/abs/2608.23651) drives the repetition, more than the error's wording | Tried only in replays: shorten or drop the repeats | **Not built in.** Repeated again in 4 of 10 and 5 of 10, against 4 of 11 as is |
 | A subagent that reached its 180 s limit ended the parent's run | A bug | The parent goes on with what the subagent has; the limit is 10 minutes | Fixed, no score yet |
 | Large models (`gpt-6.1-sol`, `gpt-6.2-sol`): 11 of 434 sessions had a reply over 4,096 tokens, goh's default limit on most API-key providers | A setting | 16,000 for any model with a window of 200,000 or more | No score yet |
+| 29 of 31 runs at the turn limit ended with the benchmark's proxy refusing a request: goh did not count the 33 summaries it had asked for | A bug | Every model request counts, the last is kept for a closing reply | Fixed, no score yet |
+| 28 of 29 runs lacking a requested file had been cut off. Naming the files in a note did not help (above) | None found | Behaviour instead of wording: near the end of the budget, calls that ignore a missing file are refused, at most three times | No score yet |
+| 91 failed commands gave exactly the output of an earlier failure, mostly with other calls between | See the repeats above | Results count, not only calls: third equal failure, or a file going back and forth | No score yet |
+| 187 of 291 repeated reads came after a compaction | None found | The files in use go back in after a model-written summary, if they fit | No score yet. Watch for more rewriting |
+| 25 runs said `verified`, 4 passed | None needed: a passing public test proves only itself | `verified` is only the user's own check, the model's own is `checked`. `scorecard.py` counts `verified` only, so its false-`verified` rate falls by definition: do not read that as a gain | Changed |
+| Tool messages the model could not act on: 14 refused writes, 9 reads past the end, 6 numbers sent as text, 10 failures hidden by a pipe | Faults | Each answer now carries what the next call needs | Fixed, no score yet |
 
 A replay rebuilds the recorded conversation up to one moment and asks `qwen3.5:4b` for the next step, once per variant. It is quick but
 small, and says nothing about the end result. The model server stopped during the last two, which is why some have fewer samples.
