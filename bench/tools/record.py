@@ -718,6 +718,8 @@ class Task:
         with self.lock:
             for x in list(self.open.values()):
                 self.reply(x, time.monotonic(), 'unfinished at the end')
+        if self.phase != 'grading':  # the runner gave up before it graded
+            self.grading()
         self.phase = 'over'
         self.over.set()
         self.host_watch.join(10)

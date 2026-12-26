@@ -153,6 +153,13 @@ class RecorderTest(unittest.TestCase):
             self.assertFalse(checks[check]['ok'], check)
             self.assertFalse(checks['order']['ok'] and kind != 'task_end')
 
+    def test_a_task_that_ends_before_grading_has_its_final_files(self):
+        began, task = time.monotonic(), self.begin()
+        self.turn()
+        task.agent_done(0, began)
+        self.assertEqual([], task.finish('infrastructure_error', None, None, None))
+        self.assertEqual(1, sum(e['type'] == 'files_end' for e in logcheck.events(task.log.folder)))
+
     def test_only_a_reply_ending_after_goh_may_be_missing_from_the_provider_trace(self):
         began, task = time.monotonic(), self.begin()
         self.turn()
