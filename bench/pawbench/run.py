@@ -89,8 +89,15 @@ def container(args, name, limit, log):
             return None
         finally:
             if process.poll() is None:
-                subprocess.run([ENGINE, 'kill', name], capture_output=True)
-                process.wait(60)
+                if 'docker' in pathlib.Path(ENGINE).name:
+                    subprocess.run([ENGINE, 'rm', '--force', name], capture_output=True)
+                else:
+                    harness_bench.force_remove(name)
+                try:
+                    process.wait(10)
+                except subprocess.TimeoutExpired:  # its container is gone
+                    process.kill()
+                    process.wait()
 
 
 def run_task(task, folder, image, config, recorder, limits):

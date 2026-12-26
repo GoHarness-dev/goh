@@ -10,7 +10,7 @@ unmodified from a checkout (HARNESS_BENCH_DIR, default research/harness-bench).
 This file only adds goh to its harness list, records each task (bench/LOG_FORMAT.md)
 and, where Docker is not installed, runs its Docker commands with Apple's `container`.
 """
-import hashlib, json, os, pathlib, platform, shutil, subprocess, sys, tempfile, time
+import hashlib, json, os, pathlib, platform, re, shutil, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -59,7 +59,21 @@ def arch():
     return 'arm64' if platform.machine() in ('arm64', 'aarch64') else 'amd64'
 
 
+def force_remove(name, wait=60):
+    """Removes a container even when it no longer answers. `container rm --force`
+    waits for ever on one whose program used up all its memory, so then its own
+    virtual machine is ended."""
+    remove = ['container', 'rm', '--force', name]
+    try:
+        return subprocess.run(remove, capture_output=True, text=True, timeout=wait)
+    except subprocess.TimeoutExpired:
+        subprocess.run(['pkill', '-9', '-f', f'container-runtime-linux start .*{re.escape(name)}( |$)'])
+        return subprocess.run(remove, capture_output=True, text=True, timeout=wait)
+
+
 def apple(*args, **kw):
+    if args[:2] == ('rm', '--force'):
+        return force_remove(args[2])
     if args[:2] == ('image', 'inspect'):
         done = container_runtime.run(['container', 'image', 'inspect', args[2]], check=kw.get('check', True))
         if done.returncode == 0 and '--format' in args:

@@ -8,7 +8,7 @@
 Prints counts and check names only, never the text of a task, so it is safe on
 score-only tasks. Exits 1 if a check failed. Standard library only.
 """
-import argparse, collections, gzip, hashlib, json, pathlib, sys
+import argparse, collections, datetime, gzip, hashlib, json, pathlib, sys, time
 
 PRICES = 0.10, 0.01, 0.50  # Claude Haiku 5.5, USD per million: input, cached, output
 
@@ -244,7 +244,11 @@ def main():
         name = f"{s['benchmark']}/{s['task']}/attempt-{s['attempt']}"
         if s['status'] == 'interrupted':
             unfinished += 1
-            print(f"not finished  {name}  {s['events']} events")
+            limit = first['data'].get('limits', {}).get('timeout_s') or 0
+            began = datetime.datetime.fromisoformat(first['ts'].replace('Z', '+00:00')).timestamp()
+            running = time.time() - (folder / 'events.jsonl').stat().st_mtime < 60
+            overdue = running and time.time() - began > limit + 420  # a controller's minute, the last reply, grading
+            print(f"{'OVERDUE' if overdue else 'running' if running else 'interrupted'}  {name}  {s['events']} events, {(time.time() - began) / 60:.0f} min since it began, limit {limit / 60:.0f} min")
             continue
         checked += 1
         row = row + 1 if s['status'] == 'infrastructure_error' else 0
