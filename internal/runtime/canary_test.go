@@ -18,7 +18,7 @@ import (
 
 func TestMain(m *testing.M) {
 	sandbox.HelperMain() // the test binary doubles as the Linux sandbox helper
-	os.Exit(m.Run())
+	os.Exit(testutil.RunInTempDir(m))
 }
 
 // Review R21 adversarial canary: a model that fully obeys an injected

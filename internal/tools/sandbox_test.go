@@ -13,7 +13,7 @@ import (
 
 func TestMain(m *testing.M) {
 	sandbox.HelperMain() // the test binary doubles as the Linux helper
-	os.Exit(m.Run())
+	os.Exit(testutil.RunInTempDir(m))
 }
 
 func TestShellToolRunsInsideSandbox(t *testing.T) {
