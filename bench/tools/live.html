@@ -28,7 +28,7 @@ const stat=(label,value,c)=>el('div',c,el('b','',value),el('span','',label))
 const split=(names,values,label,unit)=>{const total=values.reduce((a,b)=>a+b,0)||1,b=el('div','split');b.setAttribute('role','img');b.setAttribute('aria-label',label);const k=el('div','key soft');names.forEach((n,i)=>{if(!values[i])return;const s=el('i');s.style.cssText='flex:'+values[i]/total+' 1 0;background:var(--c'+(i+1)+')';s.title=n+': '+unit(values[i]);b.append(s);const d=el('i');d.style.background='var(--c'+(i+1)+')';k.append(el('span','',d,n+' '+unit(values[i])+' ('+Math.round(100*values[i]/total)+'%)'))});return[b,k]}
 
 function overview(d){$('title').textContent='goh benchmark log';const main=[],logs=d.logs
-const health=el('div','card',el('p','soft','Log health'),el('p',logs.failed?'bad':'',logs.attempts.length+' finished attempts recorded, '+size(logs.bytes)+', '+(logs.failed?logs.failed+' with failed checks':'every check passed')))
+const health=el('div','card',el('p','soft','Log health'),el('p',logs.failed?'bad':'',logs.attempts.length+' finished attempts recorded, '+size(logs.bytes)+', '+(!logs.attempts.length?'nothing to check yet':logs.failed?logs.failed+' with failed checks':'every check passed')))
 if(logs.running)health.append(el('p','',link(logs.running,'Watch the running task live')))
 main.push(health)
 for(const b of d.benchmarks){main.push(el('h2','',b.title));if(!b.rows.length){main.push(el('p','soft','Not started.'));continue}

@@ -196,7 +196,9 @@ def summarise(folder):
         'started': start['ts'], 'ended': es[-1]['ts'], 'status': end['status'] if end else 'interrupted', 'ended_by': (end or {}).get('ended_by'),
         'score': grade.get('score'), 'passed': grade.get('passed'), 'grade_checks': len(grade.get('checks') or []), 'grade_checks_failed': sum(not c.get('pass') for c in grade.get('checks') or []),
         'goh_status': ends[-1].get('status') if ends else None, 'goh_outcome': ends[-1].get('outcome') if ends else None,
-        'total_ms': total, 'time_ms': time, 'tokens': tokens, 'cost_usd': round((fresh * PRICES[0] + tokens['cached_tokens'] * PRICES[1] + tokens['output_tokens'] * PRICES[2]) / 1e6, 6),
+        'total_ms': total, 'time_ms': time,
+        # Harness-Bench's proxy lets a reply finish after goh has stopped waiting for it.
+        'model_ms_after_goh_ended': round(sum(max(0, r['end_ms'] - max(r['start_ms'], goh[-1][1])) for r in replies), 1) if goh else None, 'tokens': tokens, 'cost_usd': round((fresh * PRICES[0] + tokens['cached_tokens'] * PRICES[1] + tokens['output_tokens'] * PRICES[2]) / 1e6, 6),
         'requests': len(replies), 'requests_by_purpose': collections.Counter(d['purpose'] for d in data('model_request')), 'finish_reasons': collections.Counter(str(r['finish_reason']) for r in replies),
         'replies_cut_off': sum(not r['complete'] for r in replies), 'malformed_tool_calls': sum(len(r['malformed_tool_calls']) for r in replies), 'retries': len(by['retry']),
         'peak_input_tokens': max([u.get('input_tokens') or 0 for u in used], default=0), 'turns': max([d['turn'] for d in data('turn_start')], default=None), 'rounds': len(by['round_start']),

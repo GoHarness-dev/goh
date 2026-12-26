@@ -94,7 +94,7 @@ def hide(value, key=''):
     if isinstance(value, dict):
         if 'blob' in value:
             return {'bytes': value.get('bytes'), 'hidden': True}
-        return {k: hide(v, k) for k, v in value.items() if k not in ('data',) or isinstance(v, (dict, list))}
+        return {k: hide(v, k) for k, v in value.items()}
     if isinstance(value, list):
         return [hide(v, key) for v in value]
     return value if not isinstance(value, str) or key in PLAIN else {'bytes': len(value), 'hidden': True}

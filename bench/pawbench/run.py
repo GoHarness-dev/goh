@@ -137,11 +137,10 @@ def run_task(task, folder, image, config, recorder, limits):
         # PawBench counts a task as passed only at full score.
         result.update(outcome_score=grade['score'], task_success=grade['score'] >= grade['max_score'], notes=grade['notes'], oracle={'checks': [
             {'id': k, 'pass': v >= 1, 'weight': round((1 - v) / len(checks) if v < 1 else 1 / len(checks), 4), 'detail': f'scored {v}'} for k, v in checks.items()]})
-    turns = max([j['requests'] for j in journals], default=0)
     result['log_checks_failed'] = log.finish(
         result['status'], result['outcome_score'], result['task_success'], result.get('oracle', {}).get('checks'), notes=result.get('notes'), elapsed_s=seconds,
         grader_errors=None if (out / 'grade.json').exists() else 'the grader wrote no result',
-        ended_by='time limit' if code is None else 'turn limit' if turns >= limits['max_agent_turns'] else 'goh')
+        ended_by='time limit' if code is None else None)
     (folder / 'result.json').write_text(json.dumps(result, indent=1))
     return result
 

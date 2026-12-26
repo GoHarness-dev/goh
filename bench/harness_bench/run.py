@@ -120,7 +120,7 @@ def goh_config(base_url, model, max_tokens, temperature, thinking, context_windo
 def ended_by(r):
     if r['turn_limit_reached'] or r['provider_rejected_request_count']:
         return 'turn limit'
-    return 'time limit' if r['status'] == 'timeout' else 'goh' if r['status'] == 'completed' else r['status']
+    return 'time limit' if r['status'] == 'timeout' else None  # else goh says why it stopped
 
 
 def recorded(run_benchmark, options):

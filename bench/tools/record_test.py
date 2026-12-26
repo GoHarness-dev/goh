@@ -137,6 +137,7 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(('Let me think.', 'Writing é.', 'tool_calls'), (reply['data']['reasoning'], reply['data']['text'], reply['data']['finish_reason']))
         self.assertEqual({'workspace/start.txt': 'changed', 'workspace/new.txt': 'created', 'workspace/old.bin': 'deleted'}, {c['path']: c['change'] for c in files['data']['changes']})
         self.assertEqual('call_1', files['data']['call_id'])
+        self.assertEqual('goh finished', s['ended_by'])
         body = json.loads(logcheck.full(task.log.folder, get('model_request')[0]['data']['body']))
         self.assertEqual('Do it [redacted] [redacted]', body['messages'][1]['content'])
 
@@ -177,10 +178,12 @@ class RecorderTest(unittest.TestCase):
 
     def test_events_before_a_request_are_logged_before_it(self):
         began, task = time.monotonic(), self.begin()
+        self.goh('run_finished', {'status': 'budget_exhausted', 'error': 'model turn limit reached'})
         for n in range(20):
             self.goh('assistant_started', {'turn': n})
             self.ask()
-        _, events, _ = self.end(task, began)
+        _, events, s = self.end(task, began)
+        self.assertEqual('turn limit', s['ended_by'])
         self.assertEqual(list(range(20)), [e['turn'] for e in events if e['type'] == 'model_request'])
 
     def test_reply_cut_off_by_goh(self):

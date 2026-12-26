@@ -451,7 +451,7 @@ class Task:
         self.lock, self.reading = threading.Condition(threading.RLock()), threading.RLock()
         self.open, self.requests, self.previous, self.replied_calls, self.last_reply = {}, 0, {}, {}, None
         self.session = self.turn = None
-        self.phase, self.children, self.round = 'setup', 0, 0
+        self.phase, self.children, self.round, self.goh_end = 'setup', 0, 0, {}
         self.calls, self.repeats, self.changes, self.finished, self.streamed = {}, {}, 0, [], {}
         self.files, self.tails, self.trace, self.stop, self.follower, self.lost, self.spent = None, {}, None, threading.Event(), None, 0, 0.0
         self.artifacts, self.span_open = set(), {}
@@ -606,6 +606,8 @@ class Task:
         elif kind == 'tool_finished':
             self.tool_result(d, e, where)
         else:
+            if kind == 'run_finished' and parent_session is None:
+                self.goh_end = d
             self.children += {'subagent_started': 1, 'subagent_finished': -1}.get(kind, 0)
             self.emit('goh', NAMED.get(kind, 'goh_event'), {'name': kind, 'at': e['timestamp'], 'data': d}, **where)
 
@@ -702,6 +704,15 @@ class Task:
             self.look('before grading')
             self.emit('host', 'files_end', {'files': self.files.manifest()})
 
+    def ended_by(self):
+        """Which limit ended goh's last run, from the reason goh gives."""
+        error = str(self.goh_end.get('error') or '')
+        for words, name in (('turn limit', 'turn limit'), ('max_run_seconds', 'time limit'), ('identical tool call', 'stuck loop'), ('context budget', 'context limit'),
+                            ('context compaction', 'compaction failed'), ('provider', 'model error')):
+            if words in error:
+                return name
+        return 'goh finished' if self.goh_end.get('status') == 'completed' else 'goh stopped: ' + str(self.goh_end.get('status')) if self.goh_end else 'no end from goh'
+
     def finish(self, status, score, passed, checks, **more):
         """The task is over. Writes summary.json; returns the failed checks."""
         with self.lock:
@@ -713,7 +724,8 @@ class Task:
         self.emit('grader', 'grade', {'score': score, 'passed': passed, 'checks': checks, 'errors': more.pop('grader_errors', None), 'notes': more.pop('notes', None)})
         self.emit('runner', 'streamed_by_goh', {'counts': self.streamed})
         self.emit('runner', 'logger', {'errors': self.lost, 'redacted': self.log.redacted, 'cpu_ms': round(self.spent * 1000), 'events': self.log.seq + 2})
-        self.emit('runner', 'task_end', {'status': status, 'unfinished_calls': [k for k, c in self.calls.items() if not c['done']], **more})
+        self.emit('runner', 'task_end', {'status': status, 'unfinished_calls': [k for k, c in self.calls.items() if not c['done']], **more,
+                                          'ended_by': more.get('ended_by') or self.ended_by()})
         self.log.file.close()
         with contextlib.suppress(OSError):
             (self.log.folder / 'live.json').unlink()
