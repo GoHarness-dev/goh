@@ -448,7 +448,7 @@ class Files:
 class Task:
     def __init__(self, recorder, log, limits):
         self.r, self.log, self.limits = recorder, log, limits
-        self.lock = threading.Condition(threading.RLock())
+        self.lock, self.reading = threading.Condition(threading.RLock()), threading.RLock()
         self.open, self.requests, self.previous, self.replied_calls, self.last_reply = {}, 0, {}, {}, None
         self.session = self.turn = None
         self.phase, self.children, self.round = 'setup', 0, 0
@@ -476,6 +476,8 @@ class Task:
 
     def request(self, x):
         t = time.thread_time()
+        if self.phase == 'agent':
+            self.catch_up()  # goh wrote down what led to this request before sending it
         try:
             body = json.loads(x.body) if x.body else {}
         except ValueError:
@@ -554,14 +556,18 @@ class Task:
         while True:
             last = stop.is_set()
             t = time.thread_time()
-            for path, read in ((self.trace / 'container.jsonl', self.container), (self.trace / 'events.jsonl', self.goh)):
-                self.drain(path, read)
-            for path in sorted(self.trace.glob('sessions/*.jsonl')):
-                self.drain(path, lambda e, p=path: self.journal(e, p.stem))
+            self.catch_up()
             self.spent += time.thread_time() - t
             if last:
                 return
             stop.wait(0.02)
+
+    def catch_up(self):
+        with self.reading:
+            for path, read in ((self.trace / 'container.jsonl', self.container), (self.trace / 'events.jsonl', self.goh)):
+                self.drain(path, read)
+            for path in sorted(self.trace.glob('sessions/*.jsonl')):
+                self.drain(path, lambda e, p=path: self.journal(e, p.stem))
 
     def drain(self, path, read):
         for line in self.tails.setdefault(path, Tail(path)).lines():
@@ -621,6 +627,8 @@ class Task:
     def tool_result(self, d, e, where):
         now, call = time.monotonic(), self.calls.get(d['id']) or {'event': None, 'name': d.get('name'), 'start': None}
         call['done'], result = True, d.get('result') or {}
+        if call['start']:  # calls shorter than one look at the file seem to take no time
+            call['start'] = min(call['start'], now - (d.get('duration_ms') or 0) / 1000)
         content = str(result.get('content', ''))
         try:
             inner = json.loads(content)

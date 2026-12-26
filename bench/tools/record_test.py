@@ -175,6 +175,14 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(1, len(requests[1]['since_last_request']['changed']))
         self.assertEqual(['One more check'], [e['data']['content'] for e in events if e['type'] == 'injected_message'])
 
+    def test_events_before_a_request_are_logged_before_it(self):
+        began, task = time.monotonic(), self.begin()
+        for n in range(20):
+            self.goh('assistant_started', {'turn': n})
+            self.ask()
+        _, events, _ = self.end(task, began)
+        self.assertEqual(list(range(20)), [e['turn'] for e in events if e['type'] == 'model_request'])
+
     def test_reply_cut_off_by_goh(self):
         began, task = time.monotonic(), self.begin()
         Model.pause = 0.1

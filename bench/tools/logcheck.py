@@ -241,7 +241,7 @@ def main():
         name = f"{s['benchmark']}/{s['task']}/attempt-{s['attempt']}"
         if s['status'] == 'interrupted':
             unfinished += 1
-            print(f"interrupted  {name}  {s['events']} events")
+            print(f"not finished  {name}  {s['events']} events")
             continue
         checked += 1
         bad = [k for k, c in s['checks'].items() if not c['ok']]
@@ -249,7 +249,7 @@ def main():
         gap = 100 * s['time_ms']['unexplained'] / max(1, s['total_ms'])
         print(f"{'FAILED ' + ','.join(bad) if bad else 'ok'}  {name}  {s['requests']} requests  {s['events']} events  {s['log_bytes'] / 1e6:.1f} MB  {gap:.1f}% time unexplained"
               + ''.join(f"\n    {k}: {s['checks'][k]['detail']}" for k in bad))
-    print(f'{checked} finished attempts checked, {failed} failed, {unfinished} interrupted')
+    print(f'{checked} finished attempts checked, {failed} failed, {unfinished} not finished')
     sys.exit(1 if failed or not checked else 0)
 
 

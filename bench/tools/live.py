@@ -1,16 +1,27 @@
 #!/usr/bin/env python3
-"""Live progress page for benchmark runs, on this machine only.
+"""Live page for benchmark runs, on this machine only.
 
   python3 bench/tools/live.py [PORT]     then open http://127.0.0.1:4330
 
-Reads bench/results/<benchmark>/plan.tsv (stage, group, run, comma-separated
-tasks) and each run's tasks/<task>/result.json. It only reads files.
+The overview reads bench/results/<benchmark>/plan.tsv (stage, group, run,
+comma-separated tasks) and each run's tasks/<task>/result.json. The timeline of
+a task reads its event log (bench/LOG_FORMAT.md). It only reads files.
+
+Tasks marked score-only are for testing later changes on unseen work: the server
+leaves their text out unless the page's switch asks for it.
 """
-import http.server, json, pathlib, sys, time
+import collections, http.server, json, pathlib, re, sys, threading, time, urllib.parse
+
+import logcheck
 
 RESULTS = pathlib.Path(__file__).resolve().parents[1] / 'results'
 BENCHMARKS = [('harness-bench', 'Harness-Bench'), ('pawbench', 'PawBench')]
 PRICES = 0.10, 0.01, 0.50  # Claude Haiku 5.5, USD per million: input, cached, output
+LOGS = RESULTS / 'logs'
+# Text fields that say what happened, not what a task contains.
+PLAIN = {'v', 'ts', 'run', 'benchmark', 'task', 'read_policy', 'session', 'parent_session', 'id', 'parent', 'source', 'type', 'name', 'purpose', 'status', 'outcome', 'finish_reason',
+         'method', 'closed_by', 'ended_by', 'phase', 'role', 'change', 'what', 'when', 'attributed_by', 'model', 'call_id', 'no_diff', 'kind', 'started', 'ended', 'chunk', 'difficulty', 'request'}
+parsed, parsing = collections.OrderedDict(), threading.Lock()  # events.jsonl -> [bytes read, events], for the last few files looked at
 done = {}  # result.json path -> (mtime, summary); finished results are read once
 
 
@@ -75,43 +86,116 @@ def snapshot():
         left = sum(r['total'] - r['done'] for r in rows)
         out.append({'title': title, 'rows': rows, 'running': running, 'recent': recent[:12],
                     'left_seconds': left * sum(pace) / len(pace) if pace else None})
-    return {'now': time.time(), 'benchmarks': out}
+    return {'now': time.time(), 'benchmarks': out, 'logs': logged()}
 
 
-PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>goh benchmark progress</title><style>
-:root{color-scheme:light dark;--bg:light-dark(#faf8f5,#181715);--ink:light-dark(#26221d,#f1ece4);--soft:light-dark(#6b6257,#aaa196);--line:light-dark(#e0d9cf,#37332e);--bar:light-dark(#b85c2b,#e7ab84);--good:light-dark(#2d7a46,#7cc894)}
-*{box-sizing:border-box}body{margin:0 auto;max-width:1080px;padding:28px 20px 60px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-h1{font-size:24px;margin:0}h2{font-size:20px;margin:40px 0 8px}h3{font-size:14px;margin:26px 0 6px;color:var(--soft)}p{margin:4px 0}.soft{color:var(--soft)}
-.now{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:12px 0}.now strong{font-size:17px;overflow-wrap:anywhere}
-progress{appearance:none;width:100%;height:10px;border:0;border-radius:5px;overflow:hidden;background:var(--line)}progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--bar)}progress::-moz-progress-bar{background:var(--bar)}
-.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:7px 14px 7px 0;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{font-weight:600;color:var(--soft);font-size:13px}th:first-child,td:first-child{text-align:left}td progress{width:110px;vertical-align:middle;margin-right:8px}.good{color:var(--good);font-weight:600}
-</style><h1>goh benchmark progress</h1><p class="soft" id="stamp" role="status">Loading</p><main id="main"></main><script>
-const el=(t,c,...k)=>{const e=document.createElement(t);if(c)e.className=c;e.append(...k);return e}
-const pct=v=>v==null?'\\u2013':(100*v).toFixed(1)+'%',num=v=>v==null?'\\u2013':Math.round(v).toLocaleString(),span=s=>s==null?'\\u2013':s<90?Math.round(s)+' s':s<5400?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h'
-const bar=(v,m,l)=>{const p=el('progress');p.max=m;p.value=v;p.setAttribute('aria-label',l);return p}
-const table=(heads,rows)=>{const t=el('table');t.append(el('thead','',el('tr','',...heads.map(h=>el('th','',h)))),el('tbody','',...rows.map(r=>el('tr','',...r.map(c=>c instanceof Node&&c.tagName=='TD'?c:el('td','',c))))));return el('div','scroll',t)}
-function draw(d){const main=[];for(const b of d.benchmarks){main.push(el('h2','',b.title));
-if(!b.rows.length){main.push(el('p','soft','Not started. It appears here once its first tasks are planned.'));continue}
-const done=b.rows.reduce((n,r)=>n+r.done,0),total=b.rows.reduce((n,r)=>n+r.total,0)
-main.push(el('p','',done+' of '+total+' task runs finished, about '+span(b.left_seconds)+' of running time left at the current pace'),bar(done,total,b.title+' progress'))
-const r=b.running;main.push(el('div','now',...(r?[el('p','soft','Running now: '+r.stage+', '+r.group),el('strong','',r.task),el('p','',span(d.now-r.began)+' so far, '+r.calls+' tool calls, last: '+r.last)]:[el('p','soft','No task is running right now.')])))
-for(const s of [...new Set(b.rows.map(r=>r.stage))])main.push(el('h3','',s),table(['Tasks','Finished','Average score','Passed','Time per task','Tokens in / out','Cost per 100'],b.rows.filter(r=>r.stage==s).map(r=>[r.group,el('td','',bar(r.done,r.total,r.group+' progress'),r.done+' / '+r.total),pct(r.score),r.done?String(r.passed):'\\u2013',span(r.seconds),r.done?num(r.tokens_in)+' / '+num(r.tokens_out):'\\u2013',r.cost==null?'\\u2013':'$'+(100*r.cost).toFixed(2)])))
-if(b.recent.length)main.push(el('h3','','Latest finished'),table(['Task','Group','Score','Ended','Time','Finished at'],b.recent.map(r=>[r.task,r.group,el('td',r.passed?'good':'',pct(r.score)+(r.passed?' passed':'')),r.status,span(r.seconds),new Date(r.at*1000).toLocaleTimeString()])))}
-document.getElementById('main').replaceChildren(...main);document.getElementById('stamp').textContent='Updated '+new Date(d.now*1000).toLocaleTimeString()+', refreshes every 5 seconds. Costs are what the tokens would cost on Claude Haiku 5.5; these runs are local and free.'}
-async function tick(){try{const r=await fetch('/data');if(!r.ok)throw 0;draw(await r.json())}catch{document.getElementById('stamp').textContent='The progress server is not answering. The figures below may be old.'}setTimeout(tick,5000)}tick()
-</script></html>"""
+def hide(value, key=''):
+    """The value with its text left out: numbers, times and names of kinds stay."""
+    if isinstance(value, dict):
+        if 'blob' in value:
+            return {'bytes': value.get('bytes'), 'hidden': True}
+        return {k: hide(v, k) for k, v in value.items() if k not in ('data',) or isinstance(v, (dict, list))}
+    if isinstance(value, list):
+        return [hide(v, key) for v in value]
+    return value if not isinstance(value, str) or key in PLAIN else {'bytes': len(value), 'hidden': True}
+
+
+def attempt(q):
+    """The folder a request names, or None if it is not an attempt's folder."""
+    name = q.get('folder', '')
+    if not re.fullmatch(r'[\w-][\w.-]*(/[\w-][\w.-]*){2}/attempt-\d+', name):
+        return None
+    folder = (LOGS / name).resolve()
+    return folder if LOGS.resolve() in folder.parents and (folder / 'events.jsonl').is_file() else None
+
+
+def read_events(folder):
+    """All events so far; only what was added since the last call is read."""
+    path = folder / 'events.jsonl'
+    with parsing:
+        entry = parsed.setdefault(path, [0, []])
+        parsed.move_to_end(path)
+        while len(parsed) > 4:
+            parsed.popitem(last=False)
+        with open(path, 'rb') as f:
+            f.seek(entry[0])
+            data = f.read()
+        whole = data[:data.rfind(b'\n') + 1]
+        entry[0] += len(whole)
+        for line in whole.splitlines():
+            try:
+                entry[1].append(json.loads(line))
+            except ValueError:
+                pass
+        return entry[1]
+
+
+def timeline(folder, q):
+    events, after = read_events(folder), int(q.get('after', 0))
+    closed = bool(events) and events[0]['read_policy'] == 'score-only'
+    masked = closed and q.get('text') != '1'
+    new = events[after:after + 1500]
+    now = None
+    if (folder / 'live.json').exists():
+        try:
+            now = json.loads((folder / 'live.json').read_text())
+        except (OSError, ValueError):
+            pass
+    summary = folder / 'summary.json'
+    out = {'events': new, 'next': after + len(new), 'more': after + len(new) < len(events), 'live': now, 'summary': json.loads(summary.read_text()) if summary.exists() else None,
+           'score_only': closed, 'hidden': masked, 'age': time.time() - (folder / 'events.jsonl').stat().st_mtime,
+           'per_second': sum(e['mono_ms'] > events[-1]['mono_ms'] - 60000 for e in events) / min(60, max(1, events[-1]['mono_ms'] / 1000)) if events else 0}
+    return {**out, 'events': hide(new), 'live': hide(now), 'summary': hide(out['summary'])} if masked else out
+
+
+def logged():
+    """Every attempt in the logs, newest first, and the state of the logs."""
+    rows, running, bad = {}, None, 0
+    for index in LOGS.glob('*/index.jsonl'):
+        for line in index.read_text().splitlines():
+            r = json.loads(line)
+            r['folder'] = index.parent.name + '/' + r['folder']
+            rows[r['folder']] = r
+    newest = max(LOGS.glob('*/*/*/attempt-*/live.json'), key=lambda p: p.stat().st_mtime, default=None)
+    if newest and time.time() - newest.stat().st_mtime < 60:
+        running = str(newest.parent.relative_to(LOGS))
+    rows = sorted(rows.values(), key=lambda r: r['ended'], reverse=True)
+    return {'running': running, 'attempts': rows, 'failed': sum(not r['checks_ok'] for r in rows), 'bytes': sum(r['log_bytes'] for r in rows)}
+
+
+PAGE = pathlib.Path(__file__).with_name('live.html')
 
 
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path not in ('/', '/data'):
-            return self.send_error(404)
-        body = (PAGE if self.path == '/' else json.dumps(snapshot())).encode()
+        # Another site must not read this through a name that points here.
+        if (self.headers.get('Host') or '').rsplit(':', 1)[0] not in ('127.0.0.1', 'localhost'):
+            return self.send_error(403)
+        url = urllib.parse.urlsplit(self.path)
+        q = dict(urllib.parse.parse_qsl(url.query))
+        kind = 'application/json'
+        try:
+            if url.path == '/':
+                body, kind = PAGE.read_bytes(), 'text/html; charset=utf-8'
+            elif url.path == '/data':
+                body = json.dumps(snapshot()).encode()
+            elif url.path in ('/events', '/blob') and (folder := attempt(q)):
+                if url.path == '/events':
+                    body = json.dumps(timeline(folder, q)).encode()
+                elif not re.fullmatch('[0-9a-f]{64}', q.get('name', '')) or read_events(folder)[0]['read_policy'] == 'score-only' and q.get('text') != '1':
+                    return self.send_error(403)
+                else:
+                    body, kind = logcheck.blob(folder, q['name']), 'text/plain; charset=utf-8'
+            else:
+                return self.send_error(404)
+        except (OSError, ValueError, IndexError) as e:
+            return self.send_error(500, type(e).__name__)
         self.send_response(200)
-        self.send_header('Content-Type', 'text/html; charset=utf-8' if self.path == '/' else 'application/json')
+        self.send_header('Content-Type', kind)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 

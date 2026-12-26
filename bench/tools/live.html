@@ -1,0 +1,106 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>goh benchmark log</title><style>
+:root{color-scheme:light dark;--bg:light-dark(#faf8f5,#191919);--card:light-dark(#fff,#222120);--ink:light-dark(#26221d,#f1ece4);--soft:light-dark(#6b6257,#aaa196);--line:light-dark(#e0d9cf,#37332e);--bar:light-dark(#b85c2b,#e7ab84);--good:light-dark(#2d7a46,#7cc894);--bad:light-dark(#b3261e,#f2958d);
+--c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888);--c4:light-dark(#f2a600,#d28e05);--c5:light-dark(#ee7fac,#e24d8b);--c6:light-dark(#008a17,#0aac23);--c7:light-dark(#6a4ce2,#9887ef);--c8:light-dark(#ec4647,#eb6263);--c9:light-dark(#8d8579,#8d8579)}
+*{box-sizing:border-box}body{margin:0 auto;max-width:1180px;padding:24px 20px 60px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+h1{font-size:23px;margin:0;overflow-wrap:anywhere}h2{font-size:19px;margin:36px 0 8px}h3{font-size:14px;margin:24px 0 6px;color:var(--soft)}p{margin:4px 0}.soft{color:var(--soft)}a{color:var(--bar)}
+button,input,select{font:inherit;color:inherit}button{background:none;border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer}button[aria-pressed=true]{background:var(--ink);color:var(--bg)}:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:12px 0;background:var(--card)}.card strong{overflow-wrap:anywhere}
+progress{appearance:none;width:100%;height:10px;border:0;border-radius:5px;overflow:hidden;background:var(--line)}progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--bar)}progress::-moz-progress-bar{background:var(--bar)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:6px 14px 6px 0;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th{font-weight:600;color:var(--soft);font-size:13px}th:first-child,td:first-child{text-align:left}td progress{width:110px;vertical-align:middle;margin-right:8px}
+.good{color:var(--good);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.stats{display:flex;flex-wrap:wrap;gap:6px 28px;margin:12px 0}.stats div{min-width:84px}.stats b{display:block;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}.stats span{font-size:13px;color:var(--soft)}
+.split{display:flex;gap:2px;height:14px;margin:6px 0}.split i{min-width:2px;border-radius:2px}.key{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:13px}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:1}
+#rows{border-top:1px solid var(--line)}.row{border-bottom:1px solid var(--line)}.row>summary{display:grid;grid-template-columns:64px 128px 1fr;gap:10px;padding:5px 0;cursor:pointer;list-style:none;align-items:baseline}.row>summary::-webkit-details-marker{display:none}
+.row time,.kind{font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}.kind{display:flex;align-items:center;gap:7px}.kind i{width:8px;height:8px;border-radius:2px;flex:none}.what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row.error .what{color:var(--bad)}
+.body{padding:4px 0 14px 74px}pre{margin:4px 0 10px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto;font:12.5px/1.5 ui-monospace,Menlo,monospace}.add{color:var(--good)}.del{color:var(--bad)}.label{font-size:13px;color:var(--soft)}
+@media(max-width:640px){.row>summary{grid-template-columns:52px 1fr}.what{grid-column:1/-1;white-space:normal}.body{padding-left:0}}
+</style><header><h1 id="title">goh benchmark log</h1><p class="soft" id="stamp" role="status">Loading</p></header><main id="main"></main><script>
+'use strict'
+// Everything shown from a log is untrusted: it only ever becomes text nodes.
+const el=(t,c,...k)=>{const e=document.createElement(t);if(c)e.className=c;e.append(...k.filter(x=>x!=null));return e}
+const $=id=>document.getElementById(id),pct=v=>v==null?'–':(100*v).toFixed(1)+'%',num=v=>v==null?'–':Math.round(v).toLocaleString(),span=s=>s==null?'–':s<90?(s<10?s.toFixed(1):Math.round(s))+' s':s<5400?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h',size=b=>b==null?'–':b<1000?b+' B':b<1e6?(b/1e3).toFixed(1)+' KB':b<1e9?(b/1e6).toFixed(1)+' MB':(b/1e9).toFixed(2)+' GB'
+const bar=(v,m,l)=>{const p=el('progress');p.max=m;p.value=v;p.setAttribute('aria-label',l);return p}
+const td=(c,...k)=>el('td',c,...k),table=(heads,rows)=>el('div','scroll',el('table','',el('thead','',el('tr','',...heads.map(h=>el('th','',h)))),el('tbody','',...rows.map(r=>el('tr','',...r.map(c=>c instanceof Node&&c.tagName=='TD'?c:td('',c)))))))
+const link=(folder,text)=>{const a=el('a','',text);a.href='#'+folder;return a}
+const stat=(label,value,c)=>el('div',c,el('b','',value),el('span','',label))
+const split=(names,values,label,unit)=>{const total=values.reduce((a,b)=>a+b,0)||1,b=el('div','split');b.setAttribute('role','img');b.setAttribute('aria-label',label);const k=el('div','key soft');names.forEach((n,i)=>{if(!values[i])return;const s=el('i');s.style.cssText='flex:'+values[i]/total+' 1 0;background:var(--c'+(i+1)+')';s.title=n+': '+unit(values[i]);b.append(s);const d=el('i');d.style.background='var(--c'+(i+1)+')';k.append(el('span','',d,n+' '+unit(values[i])+' ('+Math.round(100*values[i]/total)+'%)'))});return[b,k]}
+
+function overview(d){$('title').textContent='goh benchmark log';const main=[],logs=d.logs
+const health=el('div','card',el('p','soft','Log health'),el('p',logs.failed?'bad':'',logs.attempts.length+' finished attempts recorded, '+size(logs.bytes)+', '+(logs.failed?logs.failed+' with failed checks':'every check passed')))
+if(logs.running)health.append(el('p','',link(logs.running,'Watch the running task live')))
+main.push(health)
+for(const b of d.benchmarks){main.push(el('h2','',b.title));if(!b.rows.length){main.push(el('p','soft','Not started.'));continue}
+const mine=b.rows.filter(r=>r.stage==b.rows.at(-1).stage),sum=k=>mine.reduce((n,r)=>n+r[k],0)
+const runs=logs.attempts.filter(r=>r.benchmark==(b.title=='PawBench'?'pawbench':'harness-bench')&&!r.folder.startsWith('trial'))
+main.push(el('p','',b.rows.at(-1).stage+': '+sum('done')+' of '+sum('total')+' tasks finished'+(sum('done')?', about '+span(b.left_seconds)+' left at the current pace':'')),bar(sum('done'),sum('total'),b.title+' progress'))
+const t=(k,f)=>runs.reduce((n,r)=>n+f(r[k]),0)
+if(runs.length)main.push(el('div','stats',stat('tokens in',num(t('tokens',v=>v.input_tokens))),stat('tokens out',num(t('tokens',v=>v.output_tokens))),stat('cost on Haiku 5.5','$'+t('cost_usd',v=>v).toFixed(2)),stat('model requests',num(t('requests',v=>v))),stat('tool errors',num(t('tool_errors',v=>v))),stat('did not finish normally',num(runs.filter(r=>r.status!='completed').length))))
+if(b.running)main.push(el('div','card',el('p','soft','Running now: '+b.running.group),el('strong','',b.running.task),el('p','',span(d.now-b.running.began)+' so far, '+b.running.calls+' tool calls, last: '+b.running.last)))
+for(const s of [...new Set(b.rows.map(r=>r.stage))].reverse()){const rows=b.rows.filter(r=>r.stage==s),groups={};for(const r of rows)(groups[r.group]??=[]).push(r)
+main.push(el('h3','',s),table(['Tasks','Finished','Average score','Passed','Time per task','Tokens in / out','Cost per 100'],Object.values(groups).flat().map(r=>[r.group,td('',bar(r.done,r.total,r.group+' progress'),r.done+' / '+r.total),pct(r.score),r.done?String(r.passed):'–',span(r.seconds),r.done?num(r.tokens_in)+' / '+num(r.tokens_out):'–',r.cost==null?'–':'$'+(100*r.cost).toFixed(2)])))}}
+if(logs.attempts.length)main.push(el('h2','','Recorded tasks'),table(['Task','Run','Score','Ended by','Time','Requests','Compactions','Tool errors','Log','Checks'],logs.attempts.slice(0,all?1e9:60).map(r=>[td('',link(r.folder,r.task),r.read_policy=='score-only'?el('span','soft',' score only'):null,r.attempt>1?el('span','soft',' attempt '+r.attempt):null),r.folder.split('/')[0],td(r.passed?'good':'',pct(r.score)),r.status=='completed'?r.ended_by||'–':r.status,span(r.total_ms/1000),num(r.requests),num(r.compactions),num(r.tool_errors),size(r.log_bytes),td(r.checks_ok?'good':'bad',r.checks_ok?'passed':r.checks_failed.join(', '))])))
+if(logs.attempts.length>60&&!all){const b=el('button','','Show all '+logs.attempts.length);b.onclick=()=>{all=true;tick()};main.push(b)}
+$('main').replaceChildren(...main);$('stamp').textContent='Updated '+new Date(d.now*1000).toLocaleTimeString()+'. Costs are what the tokens would cost on Claude Haiku 5.5; these runs are local and free.'}
+let all=false
+
+const GROUPS={Model:['model_request','model_reply','turn_start','reply_accepted','injected_message','retry','usage'],Tools:['tool_call','tool_start','tool_result','tool_update','tool_observation','permission','permission_detail','artifact'],Files:['files','files_start','files_end'],Context:['compaction','compaction_detail','compaction_skipped'],Checks:['completion_check','verification','outcome_detail','grade'],Machine:['resources','process','container_step','model_state','server_log','server_unreachable','span'],Run:[]}
+const COLOR={Model:1,Tools:2,Files:3,Context:4,Checks:6,Machine:9,Run:7},groupOf=t=>Object.keys(GROUPS).find(g=>GROUPS[g].includes(t))||'Run'
+const QUIET=new Set(['usage','reply_accepted','tool_start','permission','permission_detail','compaction_detail','outcome_detail','streamed_by_goh'])
+const say=v=>v==null?'':typeof v=='string'?v:v.hidden?'['+size(v.bytes)+' hidden]':v.preview!=null?v.preview:JSON.stringify(v)
+const WHAT={model_request:d=>'Request '+d.n+' ('+d.purpose.replaceAll('_',' ')+'): '+d.messages+' messages, '+size(d.body.bytes),
+model_reply:d=>[num(d.usage?.output_tokens)+' tokens in '+span((d.end_ms-d.start_ms)/1000),d.output_tokens_per_second&&d.output_tokens_per_second+'/s',d.complete?d.finish_reason:'cut off by '+d.closed_by,(d.tool_calls||[]).map(c=>c.name).join(', ')||say(d.text)].filter(Boolean).join(' · '),
+turn_start:d=>'Turn '+(d.turn+1)+' of '+d.turn_limit,tool_call:d=>d.name+' '+say(d.arguments)+(d.same_call_before?' · made '+d.same_call_before+' times before':''),
+tool_result:d=>d.name+(d.error?' failed: '+say(d.error_text):' ok')+(d.exit_code!=null?' · exit '+d.exit_code:'')+' · '+num(d.duration_ms)+' ms · '+size(d.bytes_to_model)+' to the model',
+files:d=>d.changes.map(c=>c.change+' '+say(c.path)+(c.unchanged_share!=null?' ('+Math.round(100*c.unchanged_share)+'% as before)':'')).join(', '),files_start:d=>d.files.length+' files',files_end:d=>d.files.length+' files',
+injected_message:d=>'goh told the model: '+say(d.content),compaction:d=>'From '+num(d.data.before)+' to '+num(d.data.after)+' tokens'+(d.data.method?' by '+say(d.data.method):' by summary'),span:d=>d.name+' took '+span((d.end_ms-d.start_ms)/1000),
+process:d=>(d.what=='process_seen'?'Started: ':'Ended: ')+(d.command?say(d.command):'pid '+d.pid),grade:d=>'Score '+pct(d.score)+', '+(d.checks||[]).filter(c=>c.pass).length+' of '+(d.checks||[]).length+' checks passed',
+resources:d=>d.load?'Machine load '+d.load[0].toFixed(1)+', model server '+size((d.model_server||[]).reduce((n,p)=>n+p.rss_bytes,0)):'Container '+size(1024*(d.memory_total_kb-d.memory_available_kb))+' in use, '+d.processes+' processes',
+model_state:d=>(d.models||[]).map(m=>say(m.name)+' loaded, context '+m.context_length).join(', ')||'No model loaded',round_start:d=>'Round '+d.round+': '+say(d.prompt),completion_check:d=>say(d.data.reason),agent_end:d=>say(d.data.status)+', '+say(d.data.outcome||'no outcome'),task_end:d=>d.status+', ended by '+(d.ended_by||'–')}
+const failed=e=>e.data.error===true||e.type=='retry'||e.type=='logger_error'||e.type=='server_unreachable'||e.type=='model_reply'&&(!e.data.complete||e.data.malformed_tool_calls?.length)||e.type=='grade'&&e.data.checks?.some(c=>!c.pass)
+const clock=ms=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')
+
+let view=null
+function diff(text){const p=el('pre');for(const l of text.split('\n'))p.append(el('span',l[0]=='+'?'add':l[0]=='-'?'del':'',l+'\n'));return p}
+async function fullText(ref){const r=await fetch('/blob?'+new URLSearchParams({folder:view.folder,name:ref.blob,text:view.text?'1':''}));if(!r.ok)throw Error(r.status);let t=await r.text();try{t=JSON.stringify(JSON.parse(t),null,1)}catch{}return t}
+function field(name,v){const out=[];if(v==null||v===''||Array.isArray(v)&&!v.length)return out
+if(typeof v=='object'&&v.blob){const pre=name=='diff'?diff(v.preview||''):el('pre','',v.preview||''),b=el('button','','Show all '+size(v.bytes));b.onclick=async()=>{b.disabled=true;try{const t=await fullText(v);pre.replaceWith(name=='diff'?diff(t):el('pre','',t));b.remove()}catch(e){b.disabled=false;b.textContent='Could not load it, try again'}};out.push(el('p','label',name+' '),pre,b)}
+else if(typeof v=='string'&&(v.includes('\n')||v.length>120))out.push(el('p','label',name),name=='diff'?diff(v):el('pre','',v))
+else if(typeof v=='object'&&/"blob"|"diff"/.test(JSON.stringify(v)))for(const[k,x]of Object.entries(v))out.push(...field(name+(Array.isArray(v)?' '+(+k+1):'')+(Array.isArray(v)?'':': '+k),x))
+else return[[name,v]];return out}
+function details(e){const plain={},nodes=[];for(const[k,v]of Object.entries(e.data)){for(const x of field(k,v))Array.isArray(x)?plain[x[0]]=x[1]:nodes.push(x)}
+if(e.type=='files')return el('div','body',el('p','label','Event '+e.id+(e.parent?', caused by '+e.parent:', no tool call found for it')),...e.data.changes.flatMap(c=>[el('p','',c.change+' '+say(c.path)),...(c.diff?field('diff',c.diff):[el('p','soft',c.no_diff||'No text shown')])]))
+return el('div','body',el('p','label','Event '+e.id+' from '+e.source+(e.parent?', caused by '+e.parent:'')),...nodes,Object.keys(plain).length?el('pre','',JSON.stringify(plain,null,1)):null)}
+function row(e){const g=groupOf(e.type),i=el('i');i.style.background='var(--c'+COLOR[g]+')';const bad=failed(e),r=el('details','row'+(bad?' error':''),el('summary','',el('time','',clock(e.mono_ms)),el('span','kind',i,e.type.replaceAll('_',' ')),el('span','what',(WHAT[e.type]?.(e.data)??say(e.data.data??e.data)).slice(0,400))));r.ontoggle=()=>{if(r.open&&!r.lastChild.classList.contains('body'))r.append(details(e))};return r}
+const shown=e=>(view.errors?failed(e):view.groups.size?view.groups.has(groupOf(e.type)):!QUIET.has(e.type)&&groupOf(e.type)!='Machine')
+function redraw(){const list=view.events.filter(shown),from=Math.max(0,list.length-view.limit);$('rows').replaceChildren(...list.slice(from).map(row));$('older').hidden=!from;$('older').textContent='Show '+Math.min(from,500)+' earlier events'}
+function openTask(folder){view={folder,events:[],next:0,groups:new Set(),errors:false,text:false,limit:400,follow:true}
+const [,,task]=folder.split('/');$('title').textContent=task;const back=el('a','','All tasks');back.href='#'
+const tools=el('div','tools',back);for(const g of Object.keys(GROUPS)){const b=el('button','',g);b.setAttribute('aria-pressed','false');b.onclick=()=>{view.groups.has(g)?view.groups.delete(g):view.groups.add(g);b.setAttribute('aria-pressed',view.groups.has(g));redraw()};tools.append(b)}
+const e=el('button','','Errors only');e.setAttribute('aria-pressed','false');e.onclick=()=>{view.errors=!view.errors;e.setAttribute('aria-pressed',view.errors);redraw()};const f=el('button','','Follow');f.setAttribute('aria-pressed','true');f.onclick=()=>{view.follow=!view.follow;f.setAttribute('aria-pressed',view.follow)};tools.append(e,f)
+const older=el('button');older.id='older';older.hidden=true;older.onclick=()=>{view.limit+=500;redraw()}
+const rows=el('div');rows.id='rows';const top=el('div');top.id='top';const now=el('div');now.id='now';$('main').replaceChildren(top,tools,older,rows,now)}
+function head(d){const ev=view.events,last=t=>ev.findLast(e=>e.type==t)?.data,sum=d.summary,out=[],req=last('model_request'),rep=ev.findLast(e=>e.type=='model_reply'&&e.data.usage)?.data,start=ev[0]?.data,turn=last('turn_start')
+if(d.score_only){const b=el('button','',view.text?'Hide its text':'Show its text');b.onclick=()=>{view.text=!view.text;view.events=[];view.next=0;$('rows').replaceChildren();tick()};out.push(el('div','card',el('p','',view.text?'This is a score-only task and its text is showing.':'Score-only task: its text is hidden, because it is kept to test later changes on unseen work.'),b))}
+const box=last('grade'),tok=sum?.tokens,bad=ev.filter(e=>e.type=='logger_error').length
+out.push(el('div','stats',box?stat('score',pct(box.score),box.passed?'good':''):null,turn?stat('turn of '+turn.turn_limit,num(turn.turn+1)):null,stat('time'+(start?.limits?.timeout_s?' of '+span(start.limits.timeout_s):''),clock(ev.at(-1)?.mono_ms||0)),stat('requests',num(req?.n)),rep?stat('last prompt, tokens',num(rep.usage.input_tokens)):null,rep?stat('tokens per second',String(rep.output_tokens_per_second??'–')):null,tok?stat('tokens in / out',num(tok.input_tokens)+' / '+num(tok.output_tokens)):null,sum?stat('cost on Haiku 5.5','$'+sum.cost_usd.toFixed(4)):null))
+if(req&&!sum){const p=req.part_bytes;out.push(el('h3','','What fills the latest request'+(rep?': '+num(rep.usage.input_tokens)+' tokens at the last reply, goh compacts at '+num(req.context.compact_at_tokens)+' of '+num(req.context.context_window):'')),...split(['System prompt','Tool definitions','User text','Assistant text','Tool calls','Reasoning','Tool results'],[p.system,p.tools,p.user,p.assistant,p.tool_calls,p.reasoning,p.tool_results],'Bytes per part of the latest request',size))}
+if(sum){const t=sum.time_ms;out.push(el('h3','','Where the '+span(sum.total_ms/1000)+' went'),...split(['Model generating','Model waiting','Tools','goh itself','Container','Grading','Recorder','Set-up','Unexplained'],[t.model_generating,t.model_waiting,t.tools,t.goh,t.container,t.grading,t.recorder,t.setup,t.unexplained],'Time by kind',v=>span(v/1000)))}
+if(box?.checks?.length)out.push(el('h3','','What the grader checked'),table(['Check','Result','Weight'],box.checks.map(c=>[td('',say(c.label||c.id)),td(c.pass?'good':'bad',c.pass?'passed':'failed'),c.weight??'–'])))
+const r=ev.findLast(e=>e.type=='resources'&&e.source=='host')?.data,c=ev.findLast(e=>e.type=='resources'&&e.source=='container')?.data
+out.push(el('h3','','Log health'),el('p',bad||sum&&!sum.checks_ok?'bad':'',ev.length+' events, '+d.per_second.toFixed(1)+' per second lately, last one '+span(d.age)+' ago, '+bad+' recorder errors'+(sum?', '+(sum.checks_ok?'every check passed':'failed: '+Object.entries(sum.checks).filter(([,v])=>!v.ok).map(([k])=>k.replaceAll('_',' ')).join(', ')):'')))
+if(r&&!sum)out.push(el('p','soft','Machine load '+r.load[0].toFixed(1)+', model server '+size(r.model_server.reduce((n,p)=>n+p.rss_bytes,0))+(c?', container '+size(1024*(c.memory_total_kb-c.memory_available_kb)):'')+', '+size(r.disk_free_bytes)+' disk free'))
+$('top').replaceChildren(...out)
+const l=d.live;$('now').replaceChildren(...(l&&!sum&&d.age<120?[el('div','card',el('p','soft',l.request?'Model '+l.phase+' for '+span((l.now_ms-l.since_ms)/1000)+', '+l.pieces+' pieces':'No model reply in progress'),...(l.request?[l.reasoning&&!l.text?el('pre','',say(l.reasoning)):null,l.text?el('pre','',say(l.text)):null]:[]))]:[]))}
+let run=0
+async function tick(){const mine=++run,folder=decodeURIComponent(location.hash.slice(1));let wait=5000
+try{if(folder){if(view?.folder!=folder)openTask(folder);const v=view;let d;do{const at=v.next,text=v.text,r=await fetch('/events?'+new URLSearchParams({folder,after:at,text:text?'1':''}));if(!r.ok)throw 0;d=await r.json();if(mine!=run||view!=v||v.text!=text)return;v.events.push(...d.events);v.next=d.next
+if(at==0||d.more)redraw();else if(d.events.length){$('rows').append(...d.events.filter(shown).map(row))}}while(d.more)
+if(!d.summary||!v.ready){const y=scrollY,h=document.body.scrollHeight;head(d);v.ready=!!d.summary;if(v.follow&&!d.summary&&d.events.length&&y+innerHeight>h-200)scrollTo(0,document.body.scrollHeight)}
+$('stamp').textContent=(d.summary?'Finished':'Live')+', '+folder.split('/').filter((_,i)=>i!=2).join(', ');wait=d.summary?10000:1000}
+else{view=null;const r=await fetch('/data');if(!r.ok)throw 0;const d=await r.json();if(mine==run)overview(d)}}
+catch(e){if(mine==run)$('stamp').textContent='The page server is not answering, or this log cannot be read. What is below may be old.'}
+if(mine==run)setTimeout(tick,wait)}
+addEventListener('hashchange',tick);tick()
+</script></html>
