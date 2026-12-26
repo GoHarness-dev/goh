@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,7 @@ type job struct {
 	exitCode         int
 	state            string // running, exited, stopped
 	ended            time.Time
+	note             string // why goh stopped it, if it did
 	log              string // output file when the job outlives GoHarness (KeepJobs); else output is kept in tail
 }
 
@@ -57,6 +59,7 @@ type jobTable struct {
 	mu       sync.Mutex
 	jobs     map[string]*job
 	next     int
+	scratch  string // see Engine.scratch
 	registry string // this engine's file in the job registry
 }
 
@@ -82,7 +85,7 @@ func decodeJob(name string, raw json.RawMessage) (jobArgs, error) {
 	if len(raw) > 1<<20 {
 		return a, errors.New("arguments exceed 1MiB")
 	}
-	d := json.NewDecoder(strings.NewReader(string(raw)))
+	d := json.NewDecoder(bytes.NewReader(numbersFromStrings(raw)))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&a); err != nil {
 		return a, fmt.Errorf("%s arguments: %w", name, err)
@@ -277,7 +280,7 @@ func (e *Engine) startJob(ctx context.Context, a jobArgs) Result {
 	e.jobs.mu.Unlock()
 
 	cmd := shellCommand(a.Command)
-	cmd.Env = platform.ChildEnv()
+	cmd.Env = e.childEnv()
 	cmd.Dir = dir
 	if err := sandbox.Wrap(cmd, e.sandboxPolicy(ctx)); err != nil {
 		e.dropJob(j.id)
@@ -308,6 +311,11 @@ func (e *Engine) startJob(ctx context.Context, a jobArgs) Result {
 	e.jobs.mu.Lock()
 	e.saveRegistry()
 	e.jobs.mu.Unlock()
+	go platform.GuardMemory(j.pid, j.done, func(limit uint64) {
+		j.mu.Lock()
+		j.note = memoryNote(limit)
+		j.mu.Unlock()
+	})
 	copied := make(chan struct{})
 	if reader != nil {
 		go func() { _, _ = io.Copy(j, reader); reader.Close(); close(copied) }()
@@ -429,6 +437,9 @@ func (j *job) summary(limit int) map[string]any {
 	if state != "running" {
 		v["exit_code"] = j.exitCode
 	}
+	if j.note != "" {
+		v["note"] = j.note
+	}
 	if limit > 0 {
 		if len(tail) > limit {
 			tail = tail[len(tail)-limit:]
@@ -474,7 +485,6 @@ func (e *Engine) HasJobs() bool {
 	return len(e.jobs.jobs) > 0
 }
 
-// StopJobs stops every running background job. Call it before exiting.
 // ShareJobs gives next this engine's background jobs, so a chat rebuilt for
 // the same session and project (after a model or agent switch) keeps them
 // running and listed. Both engines must use the same project and session
@@ -487,6 +497,8 @@ func (e *Engine) ShareJobs(next *Engine) error {
 	return nil
 }
 
+// StopJobs stops every running background job and removes the scratch folder.
+// Call it before exiting.
 func (e *Engine) StopJobs() {
 	e.jobs.mu.Lock()
 	list := make([]*job, 0, len(e.jobs.jobs))
@@ -500,4 +512,10 @@ func (e *Engine) StopJobs() {
 		go func(j *job) { defer wg.Done(); stopJob(j) }(j)
 	}
 	wg.Wait()
+	e.jobs.mu.Lock()
+	defer e.jobs.mu.Unlock()
+	if e.jobs.scratch != "" {
+		os.RemoveAll(e.jobs.scratch)
+		e.jobs.scratch = ""
+	}
 }

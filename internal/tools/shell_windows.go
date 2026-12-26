@@ -20,3 +20,6 @@ func shellCommand(command string) *exec.Cmd {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `/d /s /c "` + command + `"`}
 	return cmd
 }
+
+// pipeCommand is shellCommand: cmd.exe keeps no exit codes for a pipe.
+func pipeCommand(command string) *exec.Cmd { return shellCommand(command) }

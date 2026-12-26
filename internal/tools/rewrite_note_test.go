@@ -38,7 +38,7 @@ func TestWriteFileNotesNeedlessRewrites(t *testing.T) {
 	if n := write("a.py", lines); !strings.Contains(n, "39 of its 40 lines") || !strings.Contains(n, "edit_file") {
 		t.Errorf("one line changed: %q", n)
 	}
-	if n := write("a.py", lines); !strings.Contains(n, "nothing changed") {
+	if n := write("a.py", lines); !strings.Contains(n, "Nothing was written") {
 		t.Errorf("same content: %q", n)
 	}
 	for i := range 20 {

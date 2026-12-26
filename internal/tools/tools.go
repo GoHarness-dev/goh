@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -156,6 +157,9 @@ func (e *Engine) Definitions() []Definition {
 		for i, d := range defs {
 			if d.Name == "shell" || d.Name == "job_start" {
 				defs[i].Description = strings.Replace(d.Description, "This is not sandboxed.", "Runs inside the configured OS sandbox: writes outside the project and temporary folders fail, and network access may be blocked.", 1)
+				if e.Sandbox.Container != "" { // it has its own files and environment
+					defs[i].Description = strings.Replace(defs[i].Description, scratchNote, "", 1)
+				}
 			}
 		}
 	}
@@ -213,9 +217,36 @@ func baseDefinitions() []Definition {
 		{"create_file", "Create a new UTF-8 file; fail if it exists. Parent directory must exist.", s(map[string]any{"path": str(), "content": str()}, "path", "content")},
 		{"write_file", "Create a file, or replace all of an existing one you have read; to change part of a file use edit_file. Refused if the file changed since; expected_sha256 is optional.", s(write, "path", "content")},
 		{"edit_file", "Replace exact old_text with new_text in a file you have read; one occurrence unless replace_all. Refused if the file changed since; expected_sha256 is optional.", s(edit, "path", "old_text", "new_text")},
-		{"shell", "Run a shell command in the project. This is not sandboxed.", s(map[string]any{"command": str(), "cwd": str(), "timeout_seconds": number(1, 600)}, "command")},
+		{"shell", "Run a shell command in the project. This is not sandboxed." + scratchNote, s(map[string]any{"command": str(), "cwd": str(), "timeout_seconds": number(1, 600)}, "command")},
 	}, jobDefinitions(s, str, number)...)
 }
+
+// numberArgs are the integer arguments of the tools in this package.
+var numberArgs = []string{"start_line", "end_line", "limit", "timeout_seconds", "offset", "wait_seconds"}
+
+// numbersFromStrings rewrites a number a model sent as text ("end_line":
+// "40") as a number. Anything else is left for the decoder to judge.
+func numbersFromStrings(raw json.RawMessage) json.RawMessage {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return raw
+	}
+	changed := false
+	for _, k := range numberArgs {
+		var text string
+		if v, ok := obj[k]; ok && json.Unmarshal(v, &text) == nil {
+			if n, err := strconv.Atoi(strings.TrimSpace(text)); err == nil {
+				obj[k], changed = json.RawMessage(strconv.Itoa(n)), true
+			}
+		}
+	}
+	if !changed {
+		return raw
+	}
+	b, _ := json.Marshal(obj)
+	return b
+}
+
 func decode(name string, raw json.RawMessage) (args, error) {
 	var a args
 	if len(raw) > 1<<20 {
@@ -245,6 +276,10 @@ func decode(name string, raw json.RawMessage) (args, error) {
 		if _, ok := obj[k]; !ok {
 			return a, fmt.Errorf("missing argument %q", k)
 		}
+	}
+	raw = numbersFromStrings(raw)
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return a, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -337,7 +372,7 @@ func projectRelative(root, path string) (string, error) {
 		rest = filepath.Join(filepath.Base(existing), rest)
 		existing = parent
 	}
-	return "", fmt.Errorf("%s is outside the project (%s); file tools work only inside it", path, root)
+	return "", fmt.Errorf("%s is outside the project (%s); file tools work only inside it. For a temporary file, write it from the shell in %s, a folder kept outside the project", path, root, scratchRef)
 }
 
 func clean(path string, allowRoot bool) (string, error) {
@@ -581,6 +616,48 @@ func (e *Engine) lastSeen(path string) string {
 	return e.seen[path]
 }
 
+// UnseenError refuses a change to a file whose current text the model has not
+// seen. Content is that text when it is short enough to send along; the
+// change may then be repeated once the refusal has reached the model
+// (MarkSeen).
+type UnseenError struct {
+	Path, Why, Content string
+	sum                string
+}
+
+func (e *UnseenError) Error() string {
+	if e.sum == "" {
+		return fmt.Sprintf("Not changed: %s %s. Call read_file on it, then repeat this call without expected_sha256.", e.Path, e.Why)
+	}
+	return fmt.Sprintf("Not changed: %s %s. Its current content is below; check that your change still fits it, then repeat this call without expected_sha256.\n%s", e.Path, e.Why, e.Content)
+}
+
+// maxRefusedContent bounds the file text sent with a refusal.
+const maxRefusedContent = 16 << 10
+
+func (e *Engine) unseen(path string, b []byte, why string) error {
+	if len(b) > maxRefusedContent || e.denied(path) {
+		return &UnseenError{Path: path, Why: why}
+	}
+	return &UnseenError{Path: path, Why: why, Content: string(b), sum: hash(b)}
+}
+
+// MarkSeen records that the content of a refusal has been given to the model,
+// so repeating the call is allowed unless the file changes again. Callers do
+// this only after the whole batch: a second call sent in the same reply was
+// written without seeing the content.
+func (e *Engine) MarkSeen(r *UnseenError) {
+	if r.sum == "" {
+		return
+	}
+	e.seenMu.Lock()
+	defer e.seenMu.Unlock()
+	if e.seen == nil {
+		e.seen = map[string]string{}
+	}
+	e.seen[r.Path] = r.sum
+}
+
 func contentCheck(s string) error {
 	if len(s) > MaxFile {
 		return errors.New("file exceeds 4MiB")
@@ -621,12 +698,12 @@ func (e *Engine) mutation(r *os.Root, name string, a args) (before, after []byte
 	}
 	if a.Expected == "" {
 		if a.Expected = e.lastSeen(a.Path); a.Expected == "" {
-			err = fmt.Errorf("%s exists and was not read in this session: call read_file on it first, then repeat this call", a.Path)
+			err = e.unseen(a.Path, before, "exists and was not read in this session")
 			return
 		}
 	}
 	if hash(before) != a.Expected {
-		err = errors.New("stale file: expected_sha256 does not match the file now; read_file it again, then repeat this call without expected_sha256")
+		err = e.unseen(a.Path, before, "is not what expected_sha256 or your last read of it says (stale file)")
 		return
 	}
 	if name == "edit_file" && (a.Start > 0 || a.End > 0) {
@@ -768,6 +845,9 @@ func result(v any) Result {
 // requested range does not fit in one result.
 const readWindowBytes = 32 << 10
 
+// pastEndLines is how much of a file's end answers a read past it.
+const pastEndLines = 20
+
 // readWindow returns the first whole lines of b[from:to] (from is the start
 // of line start) that fit, with the file's length and how to read on.
 func readWindow(b []byte, path string, start, from, to, total int) Result {
@@ -891,8 +971,12 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		if a.End == 0 || a.End > total {
 			a.End = total
 		}
+		note := ""
 		if a.Start > total {
-			return failure(errors.New("start_line exceeds file length"))
+			// The length and the end of the file answer what the call was
+			// after; an error only led to another guess.
+			note = fmt.Sprintf("start_line %d is past the end: the file has %d lines. These are its last lines.", a.Start, total)
+			a.Start, a.End = max(1, total-pastEndLines+1), total
 		}
 		startOffset, endOffset, line := 0, len(b), 1
 		for i, c := range b {
@@ -911,6 +995,9 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 			endOffset = len(b) // through the end, final newline included
 		}
 		out := map[string]any{"path": a.Path, "content": string(b[startOffset:endOffset]), "sha256": hash(b), "start_line": a.Start, "end_line": a.End, "total_lines": total}
+		if note != "" {
+			out["note"] = note
+		}
 		if r := result(out); !r.Error {
 			return r
 		}
@@ -933,6 +1020,11 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		before, after, mode, create, err := e.mutation(r, name, a)
 		if err != nil {
 			return failure(err)
+		}
+		if !create && bytes.Equal(before, after) {
+			e.remember(a.Path, after)
+			return result(map[string]any{"path": a.Path, "sha256": hash(after), "bytes": len(after), "created": false, "unchanged": true,
+				"note": "Nothing was written: the file already has exactly this content. Go on with the next step."})
 		}
 		nonce := make([]byte, 12)
 		if _, err = rand.Read(nonce); err != nil {
@@ -1008,9 +1100,6 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 // models retype long files for each small fix, which costs most of their time
 // and output; a file under 20 lines is cheap to retype.
 func rewriteNote(before, after []byte) string {
-	if bytes.Equal(before, after) {
-		return "The file already had exactly this content: nothing changed."
-	}
 	a, _ := diffLines(string(before))
 	b, _ := diffLines(string(after))
 	same := 0

@@ -120,10 +120,15 @@ func (e *Engine) shell(ctx context.Context, a args) Result {
 	}
 	defer stderrR.Close()
 	defer stderrW.Close()
+	policy := e.sandboxPolicy(ctx)
+	piped := strings.Contains(a.Command, "|") && (policy == nil || policy.Container == "")
 	cmd := shellCommand(a.Command)
-	cmd.Env = platform.ChildEnv()
+	if piped {
+		cmd = pipeCommand(a.Command)
+	}
+	cmd.Env = e.childEnv()
 	cmd.Dir = filepath.Join(e.root, a.Cwd)
-	if err := sandbox.Wrap(cmd, e.sandboxPolicy(ctx)); err != nil {
+	if err := sandbox.Wrap(cmd, policy); err != nil {
 		return failure(err)
 	}
 	platform.NewGroup(cmd)
@@ -137,6 +142,12 @@ func (e *Engine) shell(ctx context.Context, a args) Result {
 	}
 	stdoutW.Close()
 	stderrW.Close()
+	exited, guarded := make(chan struct{}), make(chan struct{})
+	var overMemory uint64
+	go func() {
+		defer close(guarded)
+		platform.GuardMemory(cmd.Process.Pid, exited, func(limit uint64) { overMemory = limit })
+	}()
 	drain := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -207,6 +218,8 @@ func (e *Engine) shell(ctx context.Context, a args) Result {
 		cleanupIncomplete = true
 	}
 settled:
+	close(exited)
+	<-guarded
 	output.mu.Lock()
 	defer output.mu.Unlock()
 	if err := artifact.Sync(); err != nil {
@@ -250,6 +263,14 @@ settled:
 	}
 	if leftBehind && state == "completed" {
 		value["note"] = "processes this command left running in the background were stopped when it finished; start a server or other service that must keep running with job_start"
+	}
+	if overMemory > 0 {
+		value["hint"] = memoryNote(overMemory)
+	}
+	if piped {
+		if failed := e.earlierPipeFailure(); failed != "" {
+			value["pipe"] = "exit_code is the last command's; " + failed
+		}
 	}
 	if termErr != nil {
 		value["cleanup_error"] = fmt.Sprint(termErr)

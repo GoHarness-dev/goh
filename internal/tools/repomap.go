@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,7 +60,7 @@ func decodeMap(raw json.RawMessage, root string) (mapArgs, error) {
 			return a, errors.New("repo_map arguments cannot be null")
 		}
 	}
-	d := json.NewDecoder(strings.NewReader(string(raw)))
+	d := json.NewDecoder(bytes.NewReader(numbersFromStrings(raw)))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&a); err != nil {
 		return a, err
