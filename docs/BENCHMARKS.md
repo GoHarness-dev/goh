@@ -276,6 +276,10 @@ are kept. The image has no browser or desktop. An agent that only runs one comma
 done scores 10.5%. 18 fixture files the tasks name are missing from PawBench's repository. Results have the Harness-Bench layout, so `scorecard.py`, `diagnose.py` and
 `live.py` read both.
 
+Both adapters also record every task as one event log: requests, replies, tool calls, file changes, resources and
+checks. The format is in [`bench/LOG_FORMAT.md`](../bench/LOG_FORMAT.md); `bench/tools/logcheck.py` checks the logs and
+`bench/tools/live.py` shows them on `http://127.0.0.1:4330`.
+
 ```sh
 make bench-check                      # build bin/goh-bench; each task must fail before and pass with its solution
 bin/goh-bench --goh bin/goh --attempts 2 --only spec-chat-hello,spec-bugfix-large \

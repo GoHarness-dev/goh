@@ -231,7 +231,8 @@ def main():
     a = ap.parse_args()
     attempts = [a.folder] if (a.folder / 'events.jsonl').exists() else list({p.parents[1]: p.parent for p in sorted(
         a.folder.glob('*/*/attempt-*/events.jsonl'), key=lambda p: (p.parents[1], int(p.parent.name.split('-')[1])))}.values())  # the latest attempt at each task
-    failed = checked = unfinished = 0
+    attempts.sort(key=lambda p: (p / 'events.jsonl').stat().st_mtime)
+    failed = checked = unfinished = row = 0
     for folder in attempts:
         with open(folder / 'events.jsonl') as f:
             first = json.loads(f.readline() or '{}')
@@ -246,6 +247,10 @@ def main():
             print(f"not finished  {name}  {s['events']} events")
             continue
         checked += 1
+        row = row + 1 if s['status'] == 'infrastructure_error' else 0
+        if row == 3:
+            failed += 1
+            print('FAILED: three infrastructure errors in a row')
         bad = [k for k, c in s['checks'].items() if not c['ok']]
         failed += bool(bad)
         gap = 100 * s['time_ms']['unexplained'] / max(1, s['total_ms'])
