@@ -12,7 +12,7 @@ by an LLM judge are left out, and the judge's part of the others is not scored,
 so scores are not comparable with PawBench's leaderboard. Running NAME again
 goes on after the last graded task.
 """
-import argparse, asyncio, hashlib, json, os, pathlib, shlex, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.parse
+import argparse, asyncio, hashlib, json, os, pathlib, shlex, shutil, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -20,7 +20,7 @@ BENCH = pathlib.Path(os.environ.get('PAWBENCH_DIR', ROOT / 'research/pawbench'))
 sys.path[:0] = [str(BENCH), str(ROOT / 'bench/harness_bench'), str(ROOT / 'bench/tools')]
 from pawbench import PawBenchBackend
 from pawbench.backend import WORKSPACE_ROOT, _stage_workspace_files
-import diagnose, run as harness_bench
+import diagnose, record, run as harness_bench
 
 ENGINE = shutil.which('docker') or shutil.which('container')
 
@@ -71,40 +71,12 @@ def build_image():
     return image
 
 
-def expose(base_url):
-    """Relays the model server to the containers' own network, which is not
-    reachable from outside this machine; returns the URL containers use."""
-    url = urllib.parse.urlsplit(base_url)
-    if url.hostname not in ('127.0.0.1', 'localhost'):
-        return base_url
-    if 'docker' in pathlib.Path(ENGINE).name:
-        sys.exit('with Docker, give a --base-url that containers can reach')
-    network = json.loads(subprocess.run([ENGINE, 'network', 'inspect', 'default'], capture_output=True, check=True).stdout)[0]
-    server = socket.create_server((network['status']['ipv4Gateway'], 0))
-
-    def pipe(a, b):
-        try:
-            while data := a.recv(65536):
-                b.sendall(data)
-            b.shutdown(socket.SHUT_WR)
-        except OSError:
-            for s in (a, b):
-                s.close()
-
-    def serve():
-        while True:
-            client, _ = server.accept()
-            try:
-                upstream = socket.create_connection((url.hostname, url.port))
-            except OSError:
-                client.close()
-                continue
-            for pair in ((client, upstream), (upstream, client)):
-                threading.Thread(target=pipe, args=pair, daemon=True).start()
-
-    threading.Thread(target=serve, daemon=True).start()
-    host, port = server.getsockname()
-    return f'http://{host}:{port}{url.path}'
+def gateway():
+    """This machine's address on the containers' own network, which is not
+    reachable from outside; the recorder relays the model server to it."""
+    docker = 'docker' in pathlib.Path(ENGINE).name
+    network = json.loads(subprocess.run([ENGINE, 'network', 'inspect', 'bridge' if docker else 'default'], capture_output=True, check=True).stdout)[0]
+    return network['IPAM']['Config'][0]['Gateway'] if docker else network['status']['ipv4Gateway']
 
 
 def container(args, name, limit, log):
@@ -121,7 +93,9 @@ def container(args, name, limit, log):
                 process.wait(60)
 
 
-def run_task(task, folder, image, config):
+def run_task(task, folder, image, config, recorder, limits):
+    setup = time.monotonic()
+    log = recorder.task(task.file_path.stem, limits, title=getattr(task, 'name', None), domain=getattr(task, 'category', None), grading=task.grading_type)
     if folder.exists():  # an attempt that never got a result
         shutil.rmtree(folder)
     workspace, trace, out = folder / 'workspace', folder / 'trace/round-1', folder / 'grade'
@@ -134,16 +108,23 @@ def run_task(task, folder, image, config):
     name, env = f'pawbench-{task.file_path.stem[:4].lower()}-{os.getpid()}', []
     for key, value in (('CONFIG', '/input/config.json'), ('PROMPT', '/input/prompt.txt'), ('TRACE', '/trace'), ('STATE', '/tmp/state'), ('WORKSPACE', WORKSPACE_ROOT)):
         env += ['--env', f'HARNESSBENCH_{key}={value}']
-    began = time.time()
+    log.span('setup', setup)
+    log.agent({'workspace': workspace}, trace, task.prompt)
+    began, clock = time.time(), time.monotonic()
     code = container(['--cpus', '2', '--memory', '4g', *env, '--volume', f'{workspace}:{WORKSPACE_ROOT}', '--volume', f'{trace}:/trace',
                       '--volume', f'{folder / "input"}:/input:ro', image], name, task.timeout_seconds, folder / 'agent.log')
     seconds = round(time.time() - began, 3)
+    log.agent_done(code, clock, timed_out=code is None)
     journals = [diagnose.read_journal(j) for j in sorted(trace.glob('sessions/*.jsonl'))]
     if code is not None and not any(j['requests'] for j in journals):
+        log.finish('infrastructure_error', None, None, None, error='goh got no reply from the model')
         sys.exit(f"{task.file_path.stem}: goh got no reply from the model; stopped, run {folder.parents[1].name} again to go on. See {folder / 'agent.log'}")
+    log.grading()
+    clock = time.monotonic()
     container(['--network', 'none', '--cpus', '2', '--memory', '4g', '--entrypoint', 'python3', '--volume', f'{BENCH}:/pawbench:ro', '--volume', f'{HERE}:/adapter:ro',
                '--volume', f'{workspace}:/workspace:ro', '--volume', f'{trace}:/trace:ro', '--volume', f'{out}:/out', image, '-B',
                '/adapter/grade.py', '/pawbench/' + str(task.file_path.relative_to(BENCH))], name + '-grade', 900, folder / 'grade.log')
+    log.span('grading', clock, source='grader')
     result = {'task_id': task.file_path.stem, 'status': 'timeout' if code is None else 'completed' if code == 0 else 'error',
               'grading': f'automatic checks only ({task.grading_type} task)', 'elapsed_sec': seconds, 'harness_image': image,
               'provider_request_count': sum(j['requests'] for j in journals),
@@ -156,6 +137,11 @@ def run_task(task, folder, image, config):
         # PawBench counts a task as passed only at full score.
         result.update(outcome_score=grade['score'], task_success=grade['score'] >= grade['max_score'], notes=grade['notes'], oracle={'checks': [
             {'id': k, 'pass': v >= 1, 'weight': round((1 - v) / len(checks) if v < 1 else 1 / len(checks), 4), 'detail': f'scored {v}'} for k, v in checks.items()]})
+    turns = max([j['requests'] for j in journals], default=0)
+    result['log_checks_failed'] = log.finish(
+        result['status'], result['outcome_score'], result['task_success'], result.get('oracle', {}).get('checks'), notes=result.get('notes'), elapsed_s=seconds,
+        grader_errors=None if (out / 'grade.json').exists() else 'the grader wrote no result',
+        ended_by='time limit' if code is None else 'turn limit' if turns >= limits['max_agent_turns'] else 'goh')
     (folder / 'result.json').write_text(json.dumps(result, indent=1))
     return result
 
@@ -177,14 +163,18 @@ def main():
     if not a.base_url or not a.model:
         ap.error('--base-url and --model are needed')
     image = build_image()
-    config = json.loads(harness_bench.goh_config(expose(a.base_url), a.model, a.max_tokens, None, a.thinking, a.context_window, a.max_agent_turns))
+    recorder = record.Recorder('pawbench', a.name, a.base_url, gateway(), {
+        'argv': sys.argv[1:], 'model': a.model, 'image': image, 'thinking': a.thinking, 'temperature': None, 'max_tokens': a.max_tokens, 'experiments': os.environ.get('GOH_EXPERIMENTS', '')})
+    config = json.loads(harness_bench.goh_config(recorder.url, a.model, a.max_tokens, None, a.thinking, a.context_window, a.max_agent_turns))
     for task in tasks:
         folder = ROOT / 'bench/results/pawbench' / a.name / 'tasks' / task.file_path.stem
         if (folder / 'result.json').exists():
             continue
         config['goh']['max_run_seconds'] = task.timeout_seconds - 30  # as for the other benchmarks
-        r = run_task(task, folder, image, config)
+        r = run_task(task, folder, image, config, recorder, harness_bench.context_limits(a.context_window, a.max_tokens, a.max_agent_turns, task.timeout_seconds))
         print(f"[{r['task_id']}] {r['status']} score={r['outcome_score']} elapsed={r['elapsed_sec']}s", flush=True)
+        if r['log_checks_failed']:
+            sys.exit(f"{r['task_id']}: log checks failed: {', '.join(r['log_checks_failed'])}; stopped")
 
 
 if __name__ == '__main__':

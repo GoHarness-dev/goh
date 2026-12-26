@@ -7,16 +7,17 @@
 
 Every option goes to the benchmark's own tools/run_benchmark.py, which is used
 unmodified from a checkout (HARNESS_BENCH_DIR, default research/harness-bench).
-This file only adds goh to its harness list and, where Docker is not installed,
-runs its Docker commands with Apple's `container`.
+This file only adds goh to its harness list, records each task (bench/LOG_FORMAT.md)
+and, where Docker is not installed, runs its Docker commands with Apple's `container`.
 """
-import hashlib, json, os, pathlib, platform, shutil, subprocess, sys, tempfile
+import hashlib, json, os, pathlib, platform, shutil, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BENCH = pathlib.Path(os.environ.get('HARNESS_BENCH_DIR', ROOT / 'research/harness-bench')).resolve()
-sys.path[:0] = [str(BENCH / 'tools'), str(BENCH / 'src')]
+sys.path[:0] = [str(BENCH / 'tools'), str(BENCH / 'src'), str(ROOT / 'bench/tools')]
 import container_runtime
+import record
 
 APPLE = shutil.which('docker') is None
 GATEWAY = 'host.docker.internal'
@@ -116,6 +117,74 @@ def goh_config(base_url, model, max_tokens, temperature, thinking, context_windo
         'experiments': [e for e in os.environ.get('GOH_EXPERIMENTS', '').split(',') if e]}})
 
 
+def ended_by(r):
+    if r['turn_limit_reached'] or r['provider_rejected_request_count']:
+        return 'turn limit'
+    return 'time limit' if r['status'] == 'timeout' else 'goh' if r['status'] == 'completed' else r['status']
+
+
+def recorded(run_benchmark, options):
+    """Wraps the runner's steps so that each task is recorded from outside."""
+    run_one, run_round, run_grader = run_benchmark.run_one, run_benchmark.run_contract_round, run_benchmark.run_grader
+    recorder = None
+
+    def one(task, *, base_url, **kw):
+        nonlocal recorder
+        recorder = recorder or record.Recorder('harness-bench', kw['state'].run_root.name, base_url, '127.0.0.1', {
+            **options, 'model': kw['model'], 'image': kw['image'], 'thinking': kw['thinking'], 'temperature': kw['temperature'], 'max_tokens': kw['max_tokens'],
+            'experiments': os.environ.get('GOH_EXPERIMENTS', '')})
+        limits = context_limits(kw['context_window'], kw['max_tokens'], kw['max_agent_turns'], kw['timeout_override'] or task.timeout_sec)
+        log = recorder.task(task.task_id, limits, title=task.title, domain=task.domain, difficulty=task.difficulty,
+                            task_time_limit_s=task.timeout_sec, prompts=len(task.prompt_files), required_files=task.metadata.get('required_artifacts'))
+        log.setup = time.monotonic()
+        r = {'status': 'infrastructure_error', 'error': 'the runner crashed'}
+        try:
+            r = run_one(task, base_url=recorder.url, **kw)
+            return r
+        finally:
+            u = (r.get('provider_trace') or {}).get('token_usage')
+            oracle = r.get('oracle') or {}
+            failed = log.finish(
+                r['status'], r.get('outcome_score'), r.get('task_success'), oracle.get('checks'), ended_by=ended_by(r) if 'round_count' in r else None, error=r.get('error'),
+                cleanup_error=r.get('cleanup_error'), grader_errors=oracle.get('error'), notes={k: v for k, v in oracle.items() if k != 'checks'},
+                elapsed_s=r.get('elapsed_sec'), workspace_mutation=r.get('workspace_mutation'), rejected_requests=r.get('provider_rejected_request_count'),
+                forward_errors=r.get('provider_forward_error_count'), provider_error=r.get('provider_last_error'),
+                provider_trace_usage=u and {'input_tokens': u['input_tokens'], 'cached_tokens': u['cached_input_tokens'], 'output_tokens': u['output_tokens']})
+            print(f'[{task.task_id}] log ' + (f"error: failed {','.join(failed)}" if failed else 'ok'), flush=True)
+
+    def round_(**kw):
+        log = recorder.current
+        log.span('setup', log.setup)
+        log.agent({'workspace': kw['workspace'], 'runtime': kw['runtime']}, kw['trace_dir'], (kw['controller_dir'] / 'prompt.txt').read_text())
+        began, done = time.monotonic(), None
+        try:
+            done = run_round(**kw)
+            return done
+        finally:
+            log.agent_done(done and done.returncode, began, timed_out=bool(done) and done.returncode == 124)
+            log.setup = time.monotonic()  # what the runner does between rounds
+
+    def grader(**kw):
+        log = recorder.current
+        log.span('setup', log.setup)
+        log.grading()
+        began = time.monotonic()
+        try:
+            return run_grader(**kw)
+        finally:
+            log.span('grading', began, source='grader')
+
+    run_benchmark.run_one, run_benchmark.run_contract_round, run_benchmark.run_grader = one, round_, grader
+
+
+def context_limits(window, output, turns, seconds):
+    """The limits a run works under, with goh's compaction thresholds worked out
+    as internal/runtime does: they are not in its events."""
+    ceiling = lambda part: window - output - min(16384, window // part)
+    return {'context_window': window, 'output_budget': output, 'max_agent_turns': turns, 'timeout_s': seconds, 'goh_time_limit_s': seconds - 30,
+            'compact_at_tokens': min(ceiling(8), window * 75 // 100), 'compact_at_tokens_first_request': min(ceiling(4), window * 75 // 100), 'margin_tokens': min(16384, window // 8)}
+
+
 def main():
     host = GATEWAY
     if APPLE:
@@ -143,6 +212,7 @@ def main():
 
     run_benchmark.render_harness_config = render_config
     run_benchmark.hook_context = lambda *a, **kw: {**context(*a, **kw), 'service_public_host': host}
+    recorded(run_benchmark, {'argv': sys.argv[1:]})
     sys.argv += ['--harness', 'goh', '--harness-image', image]
     run_benchmark.main()
 
