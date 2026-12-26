@@ -184,7 +184,12 @@ func (c *Client) Complete(ctx context.Context, messages []core.Message, tools []
 			cancel()
 		}
 	}()
+	sent, approved, last := false, false, error(ErrConnection)
 	for attempt := 0; attempt < 3; attempt++ {
+		if sent && !approved && !core.MayResend(ctx) {
+			return core.Reply{}, last
+		}
+		sent, approved = true, false
 		// Each attempt gets its own idle watchdog; a stall surfaces as a
 		// dropped stream (ErrInterrupted), which retry and failover handle.
 		actx, cancel := context.WithCancel(ctx)
@@ -222,6 +227,7 @@ func (c *Client) Complete(ctx context.Context, messages []core.Message, tools []
 		}
 		delay := time.Duration(attempt+1) * 100 * time.Millisecond
 		if err == nil {
+			last = classifyHTTP(resp.StatusCode)
 			retry = resp.StatusCode == 429 || resp.StatusCode == 408 || resp.StatusCode >= 500
 			if resp.StatusCode == 200 {
 				mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
@@ -316,9 +322,10 @@ func (c *Client) Complete(ctx context.Context, messages []core.Message, tools []
 		if ctx.Err() != nil {
 			return core.Reply{}, ctx.Err()
 		}
-		if !retry || attempt == 2 {
+		if !retry || attempt == 2 || !core.MayResend(ctx) {
 			return core.Reply{}, err
 		}
+		approved = true
 		if notify := core.RetryNotifier(ctx); notify != nil {
 			notify(core.RetryNotice{Attempt: attempt + 2, Max: 3, DelayMS: delay.Milliseconds(), Reason: err.Error()})
 		}

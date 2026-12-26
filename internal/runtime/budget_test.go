@@ -61,7 +61,11 @@ func TestTurnLimitIsAnnounced(t *testing.T) {
 	var notes []string
 	turn := 0
 	a.Provider = modelFunc(func(_ context.Context, h []core.Message, _ []core.Tool, _ func(string)) (core.Reply, error) {
-		if last := h[len(h)-1]; last.Role == "tool" {
+		last := h[len(h)-1]
+		if last.Content == lastRequestPrompt {
+			last = h[len(h)-2]
+		}
+		if last.Role == "tool" {
 			text, _, _ := provider.ToolResultText(last.Content)
 			if i := strings.Index(text, "\n[Run budget: "); i >= 0 {
 				notes = append(notes, text[i+1:])
@@ -72,10 +76,10 @@ func TestTurnLimitIsAnnounced(t *testing.T) {
 		}
 		return answer(toolCall(ID(), "glob", map[string]any{"pattern": strings.Repeat("*", turn)})), nil
 	})
-	if status, err := a.Run(context.Background(), "look"); status != "completed" {
-		t.Fatal(status, err)
+	if status, err := a.Run(context.Background(), "look"); status != "budget_exhausted" {
+		t.Fatal(status, err) // a reply forced by the limit is not a finished task
 	}
-	if len(notes) != 2 || !strings.Contains(notes[0], "2 of 10 model turns left. Plan") || !strings.Contains(notes[1], "1 of 10 model turns left. Finish now") {
+	if len(notes) != 2 || !strings.Contains(notes[0], "2 of 10 model requests left. Plan") || !strings.Contains(notes[1], "1 of 10 model requests left. Finish now") {
 		t.Fatalf("notes %q", notes)
 	}
 }

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -24,8 +25,29 @@ var budgetMarks = []int{50, 75, 90}
 type budgetState struct {
 	started  time.Time
 	reported map[string]int
-	turns    int // model turns begun
 }
+
+// errTurnLimit marks a run stopped at its max_turns limit.
+var errTurnLimit = errors.New("model turn limit reached")
+
+// takeRequest counts one model request of this run and reports whether
+// max_turns allows it. Turns, summaries and resends all count: a service that
+// caps requests counts them all, and a run that counted only its turns was
+// refused before it could finish. Subagents have their own limit.
+func (a *Agent) takeRequest() bool {
+	if a.Config.MaxTurns > 0 && a.runRequests >= a.Config.MaxTurns {
+		return false
+	}
+	a.runRequests++
+	return true
+}
+
+// requestsLeft is how many model requests max_turns still allows.
+func (a *Agent) requestsLeft() int { return a.Config.MaxTurns - a.runRequests }
+
+// lastRequestPrompt goes with the last request a run may send, so it ends
+// with a reply instead of in the middle of the work.
+const lastRequestPrompt = "[Automatic note, not a new request] This is the last model request of this run: nothing you call now can be followed up. If a file the request needs is still missing, write it now. Otherwise reply without a tool call: say what is done, what was checked and what is missing."
 
 func (a *Agent) resetBudget(started time.Time) {
 	a.budget = budgetState{started: started, reported: map[string]int{}}
@@ -68,8 +90,8 @@ func (a *Agent) budgetNote(ctx context.Context) string {
 		left := max(0, float64(s)-used)
 		check("time", used, float64(s), fmt.Sprintf("%s of %s left", shortDuration(left), shortDuration(float64(s))))
 	}
-	if n := a.Config.MaxTurns; a.budget.turns*4 >= n*3 {
-		check("turns", float64(a.budget.turns), float64(n), fmt.Sprintf("%d of %d model turns left", max(0, n-a.budget.turns), n))
+	if n := a.Config.MaxTurns; a.runRequests*4 >= n*3 {
+		check("turns", float64(a.runRequests), float64(n), fmt.Sprintf("%d of %d model requests left", max(0, n-a.runRequests), n))
 	}
 	if n := a.Config.MaxToolCalls; n > 0 {
 		check("tool_calls", float64(a.toolCalls), float64(n), fmt.Sprintf("%d of %d tool calls left", max(0, n-a.toolCalls), n))
