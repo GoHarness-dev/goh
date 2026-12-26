@@ -83,6 +83,7 @@ func (a *Agent) askStuck(ctx context.Context, c core.Call, preview, why, unatten
 	case errors.Is(err, errPermission):
 		if a.redirects < redirectLimit {
 			a.redirects++
+			a.event("going_in_circles", map[string]any{"reason": "the same call", "count": repeatLimit, "tool": c.Function.Name})
 			return fmt.Sprintf("Not executed: this %s call repeats earlier ones that did not help. Do something different: read the last results for what is actually wrong and change that, or leave this step, finish the rest of the task and say what is still wrong.", c.Function.Name), nil
 		}
 		return unattended, nil

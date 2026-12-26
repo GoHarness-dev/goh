@@ -246,6 +246,7 @@ func toolResultText(raw string) string {
 		Path     string  `json:"path"`
 		Bytes    *int    `json:"bytes"`
 		ExitCode *int    `json:"exit_code"`
+		Pipe     string  `json:"pipe"` // an earlier part of a pipe failed
 		URL      string  `json:"url"`
 		Status   int     `json:"status_code"`
 		// Shell and formatter output: the retained artifact and how much of
@@ -261,6 +262,9 @@ func toolResultText(raw string) string {
 	switch {
 	case result.Output != nil && result.ExitCode != nil:
 		head := fmt.Sprintf("exit %d", *result.ExitCode)
+		if result.Pipe != "" {
+			head += " · " + result.Pipe
+		}
 		if result.PreviewTruncated && result.ArtifactID != "" {
 			// On the first line, so no display cap can cut the pointer off.
 			head += fmt.Sprintf(" · %s of output, preview below; retained %s as artifact %s (ask to read_artifact it)", byteSize(result.OutputBytes), byteSize(result.RetainedBytes), result.ArtifactID)

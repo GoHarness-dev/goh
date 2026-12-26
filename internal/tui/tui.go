@@ -400,6 +400,8 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 			mark := "✓ "
 			if tool.Result.Error {
 				mark = "[error] "
+			} else if strings.HasPrefix(m.status, circlesNotice) {
+				m.status = "running"
 			}
 			call := m.calls[tool.ID]
 			delete(m.calls, tool.ID)
@@ -419,12 +421,12 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 			var d struct{ Message string }
 			json.Unmarshal(b, &d)
 			m.log += "\n[error] " + Safe(d.Message) + "\n"
-		case "subagent_started", "subagent_finished", "tool_updated", "context_compacted", "command_expanded", "images_attached":
-			b, _ := json.Marshal(v.Data)
-			if len(b) > 2048 {
-				b = b[:2048]
-			}
-			m.log += "\n[" + v.Type + "] " + Safe(string(b)) + "\n"
+		case "going_in_circles":
+			m.log += runEventLine(v)
+			m.status = circlesNotice
+		case "subagent_started", "subagent_finished", "tool_updated", "context_compacted", "command_expanded", "images_attached",
+			"finishing", "completion_check", "verification_started", "verification":
+			m.log += runEventLine(v)
 		case "skill_diagnostics":
 			// Readable once per session; details stay in /status.
 			if !m.skillNoticeShown {
@@ -516,6 +518,7 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 			if r.failedVerification() {
 				m.log += r.failureLine()
 			}
+			m.log += r.card()
 			m.durationMS = d.Duration
 		}
 		if len(m.log) > 128<<10 {

@@ -244,3 +244,27 @@ func TestCheckSummary(t *testing.T) {
 		}
 	}
 }
+
+// A run about to end without a file its request names is asked for it once.
+func TestMissingFileIsAskedForAtTheEnd(t *testing.T) {
+	testutil.RequireUnixShell(t)
+	a, _ := testAgent(t)
+	a.Config.CompletionCheck = nil
+	a.Grants["create_file"], a.Grants["shell"] = true, true
+	turn, asked := 0, 0
+	a.Provider = modelFunc(func(_ context.Context, h []core.Message, _ []core.Tool, _ func(string)) (core.Reply, error) {
+		if m := h[len(h)-1]; m.Role == "user" && strings.Contains(m.Content, "do not exist: b.txt") {
+			asked++
+		}
+		switch turn++; turn {
+		case 1:
+			return answer(toolCall("a", "create_file", map[string]any{"path": "a.txt", "content": "a\n"})), nil
+		case 2:
+			return answer(toolCall("c", "shell", map[string]any{"command": "test -s a.txt"})), nil
+		}
+		return answer(), nil
+	})
+	if status, err := a.Run(context.Background(), "Write a.txt and b.txt"); status != "completed" || asked != 1 || turn != 4 {
+		t.Fatal(status, err, asked, turn)
+	}
+}

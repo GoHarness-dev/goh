@@ -409,8 +409,8 @@ func (a *Agent) dataProblems() string {
 
 // finalCheck returns what to ask the model before the run ends, at most once
 // per run: to check its changes, and to clean up what the request did not ask
-// for. Protected files that changed are reason enough on their own; extra
-// files are only mentioned when it is asked anyway.
+// for. A named file that is missing or a protected file that changed
+// is reason enough on its own; extra files are only mentioned when it is asked anyway.
 func (a *Agent) finalCheck() (prompt, reason string) {
 	if a.completionChecked || a.depth > 0 || a.isPlan() || !a.mayHaveChanged() || a.Config.CompletionCheck != nil && !*a.Config.CompletionCheck {
 		return "", ""
@@ -418,14 +418,19 @@ func (a *Agent) finalCheck() (prompt, reason string) {
 	if !a.Config.Experiment(core.ExperimentSubmissionEvidence) && a.needsCompletionCheck() {
 		prompt, reason = a.completionCheck()
 	}
-	protected, extra := a.fileNotes()
-	switch {
-	case protected != "" && prompt == "":
-		return "[Automatic check, not a new request]" + protected + extra + "\nThen finish: your next reply is the final one.", "files the request protects were changed"
-	case prompt == "":
-		return "", ""
+	notes, extra := a.fileNotes()
+	why := "files the request protects were changed"
+	if missing := a.missingFiles(); len(missing) > 0 {
+		notes += "\nThe request names files that do not exist: " + shortList(missing) + ". Write the ones it asks for."
+		why = "files the request names do not exist"
 	}
-	return prompt + protected + extra, reason
+	switch {
+	case prompt != "":
+		return prompt + notes + extra, reason
+	case notes != "":
+		return "[Automatic check, not a new request]" + notes + extra + "\nThen finish: your next reply is the final one.", why
+	}
+	return "", ""
 }
 
 // needsCompletionCheck reports whether to remind the model, once per run, to
