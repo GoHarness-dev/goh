@@ -153,6 +153,19 @@ class RecorderTest(unittest.TestCase):
             self.assertFalse(checks[check]['ok'], check)
             self.assertFalse(checks['order']['ok'] and kind != 'task_end')
 
+    def test_only_a_reply_ending_after_goh_may_be_missing_from_the_provider_trace(self):
+        began, task = time.monotonic(), self.begin()
+        self.turn()
+        self.end(task, began)
+        path = task.log.folder / 'events.jsonl'
+        events = logcheck.events(task.log.folder)
+        reply = next(e for e in events if e['type'] == 'model_reply')['data']
+        events[-1]['data']['provider_trace_usage'] = {'input_tokens': 0, 'cached_tokens': 0, 'output_tokens': 0}
+        for goh_end, ok in ((reply['end_ms'] + 1, False), (reply['end_ms'] - 0.1, True)):
+            steps = [{**events[0], 'type': 'container_step', 'mono_ms': ms, 'data': {'what': what}} for what, ms in (('goh_start', 0), ('goh_exit', goh_end))]
+            path.write_text(''.join(json.dumps(e) + '\n' for e in events[:1] + steps + events[1:]))
+            self.assertEqual(ok, logcheck.summarise(task.log.folder)['checks']['tokens']['ok'], goh_end)
+
     def test_no_secret_reaches_the_log(self):
         began, task = time.monotonic(), self.begin()
         self.turn()

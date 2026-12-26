@@ -8,7 +8,7 @@
 Prints counts and check names only, never the text of a task, so it is safe on
 score-only tasks. Exits 1 if a check failed. Standard library only.
 """
-import argparse, collections, datetime, gzip, hashlib, json, pathlib, sys, time
+import argparse, collections, datetime, gzip, hashlib, itertools, json, pathlib, sys, time
 
 PRICES = 0.10, 0.01, 0.50  # Claude Haiku 5.5, USD per million: input, cached, output
 
@@ -157,7 +157,16 @@ def summarise(folder):
         mismatches.append({'kind': 'a call the model made that goh did not run', 'count': len(left), 'explained': len(left - accepted) <= 0 or discarded > 0})
     trace = (end or {}).get('provider_trace_usage')
     seen = {k: tokens[k] for k in ('input_tokens', 'cached_tokens', 'output_tokens')}
-    check('tokens', f'relay {seen}, provider trace {trace}' if trace and trace != seen else '')
+    if trace and trace != seen:
+        # Harness-Bench closes its trace soon after goh stops, so it can lack a reply still being written then.
+        late = [r['usage'] or {} for r in replies if goh and not any(a <= r['start_ms'] and r['end_ms'] <= b for a, b in goh)]
+        short = next((n for n in range(1, len(late) + 1) for some in itertools.combinations(late, n)
+                      if trace == {k: v - sum(u.get(k) or 0 for u in some) for k, v in seen.items()}), 0)
+        if short:
+            mismatches.append({'kind': 'a reply that ended after goh and is not in the provider trace', 'count': short, 'explained': True})
+        check('tokens', '' if short else f'relay {seen}, provider trace {trace}')
+    else:
+        check('tokens', '')
     check('sources_agree', [f"{m['count']} x {m['kind']}" for m in mismatches if not m['explained']])
     check('time_explained', f"{time['unexplained']:.0f} of {total:.0f} ms unexplained" if time['unexplained'] > 0.05 * total else '')
     check('files_rebuild', rebuild(folder, es) if by['files_start'] else '')

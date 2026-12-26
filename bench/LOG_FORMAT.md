@@ -328,7 +328,7 @@ No example: it did not happen in the trial.
 |---|---|
 | `ended`, `order` | The log has an end; `seq` has no gap and `mono_ms` never goes back |
 | `requests_paired`, `tool_calls_paired` | Every request has a reply or a recorded cut-off; every call a result, unless `task_end` lists it as unfinished |
-| `tokens` | Totals equal Harness-Bench's own `provider_trace` |
+| `tokens` | Totals equal Harness-Bench's own `provider_trace`. A reply that ended after goh stopped may be missing there, because Harness-Bench closes its trace first; `mismatches` then says so |
 | `sources_agree` | goh's token records and tool calls match the traffic. Known harmless kinds are listed in `mismatches` with `explained: true` |
 | `time_explained` | At most 5% of the time is unexplained |
 | `files_rebuild` | The starting files plus every logged diff give the final files |
