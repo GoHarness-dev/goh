@@ -2,9 +2,11 @@ package runtime
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,7 +18,8 @@ import (
 // stopped; the outcome says whether its file changes were checked.
 const (
 	OutcomeNoChanges  = "no_changes" // no file was changed
-	OutcomeVerified   = "verified"   // a test or other check of behavior succeeded after the last change
+	OutcomeVerified   = "verified"   // the check the user configured passed after the last change
+	OutcomeChecked    = "checked"    // a check the model chose passed after the last change; Evidence.Summary says what
 	OutcomeUnverified = "unverified" // files changed and nothing but perhaps a build or lint checked them afterwards
 )
 
@@ -38,10 +41,11 @@ var effectTools = map[string]bool{"shell": true, "task": true, "job_start": true
 // what was checked: a recognized test or build command the model ran, or the
 // user's configured verify command.
 type Evidence struct {
-	Source   string `json:"source"`          // "shell" (model ran it) or "configured" (verify.command)
-	Command  string `json:"command"`         // the command that ran
-	Kind     string `json:"kind"`            // test, build, assert, run or custom
-	Scope    string `json:"scope,omitempty"` // for tests: selected or full
+	Source   string `json:"source"`            // "shell" (model ran it) or "configured" (verify.command)
+	Command  string `json:"command"`           // the command that ran
+	Kind     string `json:"kind"`              // test, build, assert, run or custom
+	Scope    string `json:"scope,omitempty"`   // for tests: selected or full
+	Summary  string `json:"summary,omitempty"` // what it showed, in words
 	Passed   bool   `json:"passed"`
 	ExitCode *int   `json:"exit_code,omitempty"`
 	// Revision is the project fingerprint the check saw; empty when the
@@ -67,6 +71,7 @@ func (a *Agent) resetOutcome(fingerprint bool) {
 	a.narrowTestPassed, a.fullTestPassed = false, false
 	a.evidence, a.failedChecks, a.changedPaths, a.reviewed, a.tainted = nil, nil, nil, false, false
 	a.escalatedModel, a.escalatedConfig = nil, core.Config{}
+	a.circles, a.finishBlocks, a.protectedAsked, a.startFiles = circles{}, 0, nil, nil
 	a.runCommands, a.evidenceSubmitted, a.evidenceRevision = nil, false, ""
 	a.fingerprint, a.noFingerprint, a.pendingFingerprint = "", true, nil
 	if a.Tools != nil && fingerprint {
@@ -74,7 +79,12 @@ func (a *Agent) resetOutcome(fingerprint bool) {
 		// 6,000 files), so it runs beside the first model request; nothing
 		// reads or changes the project before that reply (settleFingerprint).
 		p := &pendingFingerprint{done: make(chan struct{})}
-		go func(t *tools.Engine) { p.sum, p.ok = t.Fingerprint(); close(p.done) }(a.Tools)
+		go func(t *tools.Engine) {
+			if p.files, p.sum, p.ok = t.Survey(); !p.ok {
+				p.files = nil
+			}
+			close(p.done)
+		}(a.Tools)
 		a.pendingFingerprint = p
 	}
 }
@@ -82,9 +92,10 @@ func (a *Agent) resetOutcome(fingerprint bool) {
 // pendingFingerprint is the project fingerprint being taken at the start of
 // an operation.
 type pendingFingerprint struct {
-	done chan struct{}
-	sum  string
-	ok   bool
+	done  chan struct{}
+	sum   string
+	files map[string]string
+	ok    bool
 }
 
 // settleFingerprint waits for the start-of-operation fingerprint. It is
@@ -97,7 +108,7 @@ func (a *Agent) settleFingerprint() {
 	}
 	a.pendingFingerprint = nil
 	<-p.done
-	a.fingerprint, a.noFingerprint = p.sum, !p.ok
+	a.fingerprint, a.noFingerprint, a.startFiles = p.sum, !p.ok, p.files
 }
 
 // markChanged records a file change: earlier checks no longer cover the
@@ -115,7 +126,10 @@ func (a *Agent) markChanged() {
 // the project (pwd, ls, git status) is no check at all.
 func (a *Agent) trackOutcome(c core.Call, r tools.Result) {
 	if fileChangeTools[c.Function.Name] {
-		if r.Error {
+		var done struct {
+			Unchanged bool `json:"unchanged"`
+		}
+		if r.Error || json.Unmarshal([]byte(r.Content), &done) == nil && done.Unchanged {
 			return
 		}
 		a.markChanged()
@@ -211,7 +225,46 @@ func (a *Agent) trackOutcome(c core.Call, r tools.Result) {
 		}
 	}
 	code := 0
-	a.evidence = &Evidence{Source: "shell", Command: truncateRunes(args.Command, 500), Kind: kind, Scope: scope, Passed: true, ExitCode: &code, Revision: a.fingerprint, FailedBefore: a.failedChecks[strings.TrimSpace(args.Command)]}
+	a.evidence = &Evidence{Source: "shell", Command: truncateRunes(args.Command, 500), Kind: kind, Scope: scope, Summary: checkSummary(kind, scope, out.Output), Passed: true, ExitCode: &code, Revision: a.fingerprint, FailedBefore: a.failedChecks[strings.TrimSpace(args.Command)]}
+}
+
+// Test runners' own counts of passed tests.
+var (
+	passedRe  = regexp.MustCompile(`(?m)\b(\d+) pass(?:ed|ing)\b`) // pytest, jest, vitest, mocha, cargo
+	unittests = regexp.MustCompile(`(?m)^Ran (\d+) tests? in`)
+)
+
+// checkSummary says in words what a passing check showed, and no more.
+func checkSummary(kind, scope, output string) string {
+	switch kind {
+	case "assert":
+		return "a file or output check passed"
+	case "run":
+		return "the program ran without an error"
+	case "build":
+		return "it builds; nothing tested it"
+	}
+	n := 0
+	for _, re := range []*regexp.Regexp{passedRe, unittests} {
+		for _, m := range re.FindAllStringSubmatch(output, -1) {
+			v, _ := strconv.Atoi(m[1])
+			n = max(n, v) // jest counts suites and tests; cargo one line per target
+		}
+	}
+	s := "project tests passed"
+	if packages := len(goPassedRe.FindAllString(output, -1)); n > 1 {
+		s = fmt.Sprintf("%d project tests passed", n)
+	} else if n == 1 {
+		s = "1 project test passed"
+	} else if packages == 1 {
+		s = "the tests of 1 package passed"
+	} else if packages > 1 {
+		s = fmt.Sprintf("the tests of %d packages passed", packages)
+	}
+	if scope == "selected" {
+		s += " (picked by name)"
+	}
+	return s
 }
 
 // noticeUntrackedChanges compares the project with the state after the last
@@ -251,6 +304,10 @@ func (a *Agent) outcome() string {
 		return OutcomeFailedVerification
 	case !a.mayHaveChanged():
 		return OutcomeNoChanges
+	case a.verifiedAfterChange && a.evidence != nil && a.evidence.Source != "configured":
+		// In benchmark runs 21 of 25 results called verified on the model's
+		// own checks were wrong: a passing public test proves only itself.
+		return OutcomeChecked
 	case a.verifiedAfterChange:
 		return OutcomeVerified
 	}
@@ -332,6 +389,9 @@ const outputLimitRetries = 2
 
 const outputLimitPrompt = "[Automatic note, not a new request] Your last reply was longer than the output limit, so it was cut off and discarded: none of it was run or saved. Continue the task with short replies. Do not work through the data in your reply: write a script that computes the result and run it. Write a long file in parts, over several calls."
 
+// outputLimitKeptPrompt is outputLimitPrompt for a reply whose text was kept.
+const outputLimitKeptPrompt = "[Automatic note, not a new request] Your last reply was longer than the output limit and was cut off. Its text above is kept; a tool call it was writing was not run. Go on from there with short replies: do not repeat that text, and write a long file in parts, over several calls."
+
 // emptyReplyRetries is how many empty replies in a row a run survives.
 const emptyReplyRetries = 2
 
@@ -345,6 +405,27 @@ func (a *Agent) dataProblems() string {
 		return ""
 	}
 	return strings.Join(a.Tools.DataProblems(a.runStart), "\n")
+}
+
+// finalCheck returns what to ask the model before the run ends, at most once
+// per run: to check its changes, and to clean up what the request did not ask
+// for. Protected files that changed are reason enough on their own; extra
+// files are only mentioned when it is asked anyway.
+func (a *Agent) finalCheck() (prompt, reason string) {
+	if a.completionChecked || a.depth > 0 || a.isPlan() || !a.mayHaveChanged() || a.Config.CompletionCheck != nil && !*a.Config.CompletionCheck {
+		return "", ""
+	}
+	if !a.Config.Experiment(core.ExperimentSubmissionEvidence) && a.needsCompletionCheck() {
+		prompt, reason = a.completionCheck()
+	}
+	protected, extra := a.fileNotes()
+	switch {
+	case protected != "" && prompt == "":
+		return "[Automatic check, not a new request]" + protected + extra + "\nThen finish: your next reply is the final one.", "files the request protects were changed"
+	case prompt == "":
+		return "", ""
+	}
+	return prompt + protected + extra, reason
 }
 
 // needsCompletionCheck reports whether to remind the model, once per run, to

@@ -108,6 +108,12 @@ func (a *Agent) completeWithFailover(ctx context.Context, purpose string, primar
 		a.phases.requestEnded(attempt, primaryConfig.Model, served != "", false)
 	}
 	if err != nil {
+		var finish *provider.FinishError
+		if errors.As(err, &finish) && finish.Reason == "length" {
+			// The text of a cut-off reply was shown and is complete as far as
+			// it goes, on every protocol; its tool calls are not.
+			reply.Message = core.Message{Role: "assistant", Content: streamed.String()}
+		}
 		return reply, err
 	}
 	if delta != nil && reply.Message.Content != streamed.String() {

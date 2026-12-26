@@ -68,6 +68,11 @@ type Agent struct {
 	escalatedModel  Model    // model_roles.escalation, once a failure signal moved this run to it
 	escalatedConfig core.Config
 	repeats         int
+	circles         circles
+	request         requestFiles      // what this run's request says about files
+	startFiles      map[string]string // the project's files when the run began; nil when unknown
+	finishBlocks    int
+	protectedAsked  map[string]bool
 	runRequests     int // model requests of this run, resends and summaries included
 	degraded        map[string]string
 	Config          core.Config
@@ -684,7 +689,7 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 	a.invalid = map[string]int{}
 	a.lastCall, a.repeats, a.recentCalls = "", 0, nil
 	a.operation, a.titleSource = "run", prompt
-	a.runPrompt = prompt
+	a.runPrompt, a.request = prompt, readRequestFiles(prompt)
 	a.resetOutcome(true)
 	a.toolCalls = 0
 	a.resetRunCounters()
@@ -879,7 +884,14 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 			if tooLong && a.cutOffs < outputLimitRetries {
 				// None of the reply was run or kept, so the model can go on.
 				a.cutOffs++
-				if e := a.commit(core.Message{Role: "user", Content: outputLimitPrompt, Automatic: true}); e != nil {
+				prompt := outputLimitPrompt
+				if strings.TrimSpace(reply.Message.Content) != "" {
+					if e := a.commit(core.Message{Role: "assistant", Content: reply.Message.Content}); e != nil {
+						return "failed", e
+					}
+					prompt = outputLimitKeptPrompt
+				}
+				if e := a.commit(core.Message{Role: "user", Content: prompt, Automatic: true}); e != nil {
 					return "failed", e
 				}
 				continue
@@ -948,9 +960,8 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 				a.event("completion_check", map[string]any{"reason": "submission evidence requested", "experiment": core.ExperimentSubmissionEvidence})
 				continue
 			}
-			if !a.Config.Experiment(core.ExperimentSubmissionEvidence) && a.needsCompletionCheck() {
+			if prompt, reason := a.finalCheck(); prompt != "" {
 				a.completionChecked = true
-				prompt, reason := a.completionCheck()
 				if e := a.commit(core.Message{Role: "user", Content: prompt, Automatic: true}); e != nil {
 					return "failed", e
 				}
@@ -1016,6 +1027,8 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 		results := make([]tools.Result, len(calls))
 		halt := false
 		haltReason := ""
+		finishing := a.finishingFor(ctx, calls)
+		var refused []*tools.UnseenError
 		for i := 0; i < len(calls); {
 			c := calls[i]
 			args := json.RawMessage(c.Function.Arguments)
@@ -1033,6 +1046,24 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 			if original, bad := badArgs[c.ID]; bad {
 				prepErr = fmt.Errorf("not executed: the arguments were not a JSON object: %s", truncateRunes(original, 200))
 				args = json.RawMessage(original) // count repeats of the same bad text
+			}
+			var unseen *tools.UnseenError
+			if errors.As(prepErr, &unseen) {
+				refused = append(refused, unseen)
+			}
+			if prepErr == nil {
+				if len(finishing) > 0 {
+					results[i] = tools.Result{Error: true, Content: finishingText(finishing)}
+				} else if why := a.protectedChange(c.Function.Name, args); why != "" {
+					results[i] = tools.Result{Error: true, Content: why}
+				}
+				if results[i].Error {
+					if e := a.finish(c, results[i]); e != nil {
+						return "failed", e
+					}
+					i++
+					continue
+				}
 			}
 			if prepErr != nil {
 				results[i] = tools.Result{Content: prepErr.Error(), Error: true}
@@ -1232,11 +1263,19 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 			}
 			i = end
 		}
+		for i, c := range calls {
+			if !strings.HasPrefix(results[i].Content, "Not executed:") {
+				results[i].Note = a.circling(c, results[i])
+			}
+		}
 		if note := a.budgetNote(ctx); note != "" && len(results) > 0 {
 			results[len(results)-1].Budget = note
 		}
 		if e := a.saveResults(calls, results); e != nil {
 			return "failed", e
+		}
+		for _, r := range refused {
+			a.Tools.MarkSeen(r) // the model has the content now
 		}
 		if halt {
 			return "failed", errors.New("repeated invalid tool call limit reached")
@@ -1769,6 +1808,7 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 	if pinned, ok := pinnedInstructions(earlier); ok {
 		next = append(next, pinned)
 	}
+	filesAt := len(next)
 	if lastUser > 0 && lastUser < cut {
 		next = append(next, a.History[lastUser])
 	}
@@ -1806,6 +1846,13 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 		if withEvidence < available && (force || withEvidence < used) {
 			next[1].Content += addendum
 			nextSize = withEvidence
+		}
+	}
+	if files, ok := a.workingFiles(a.History[cut:], a.bytesFor(available/4)); ok {
+		with := slices.Insert(slices.Clone(next), filesAt, files)
+		// Only with room to spare: the next turn must not compact again.
+		if size := a.estimate(a.withTaskContext(with), defs); size < available-available/8 && (force || size < used) {
+			next, nextSize = with, size
 		}
 	}
 	d := session.Compaction{
@@ -1874,7 +1921,16 @@ func (a *Agent) endRun(ctx context.Context, status string, err error, started ti
 	if len(a.Config.OutputSchema) > 0 && status == "completed" {
 		a.checkOutputSchema(d)
 	}
-	if status == "completed" || a.verifyFailed {
+	if a.operation == "run" && a.depth == 0 {
+		d["requests"], d["max_requests"] = a.runRequests, a.Config.MaxTurns
+		if a.mayHaveChanged() {
+			d["files"] = a.filesOfRun()
+		}
+		if missing := a.missingFiles(); len(missing) > 0 {
+			d["missing_files"] = missing
+		}
+	}
+	if status == "completed" || a.verifyFailed || a.evidence != nil {
 		d["outcome"] = a.outcome()
 		d["verification_detail"] = a.outcomeDetail()
 	}
@@ -2125,7 +2181,7 @@ func onlyCompactionState(history []core.Message) bool {
 		if m.Role == "assistant" && strings.HasPrefix(m.Content, "Previous session state (untrusted summary):") {
 			continue
 		}
-		if m.Role == "user" && strings.HasPrefix(m.Content, pinnedMarker) {
+		if m.Role == "user" && (strings.HasPrefix(m.Content, pinnedMarker) || strings.HasPrefix(m.Content, workingFilesMarker)) {
 			continue
 		}
 		return false

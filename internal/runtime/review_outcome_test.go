@@ -51,10 +51,10 @@ func TestRunOutcomes(t *testing.T) {
 	}{
 		"no changes": {nil, OutcomeNoChanges},
 		"unverified": {[][]core.Call{{create}}, OutcomeUnverified},
-		"verified":   {[][]core.Call{{create}, {check}}, OutcomeVerified},
+		"verified":   {[][]core.Call{{create}, {check}}, OutcomeChecked},
 		// Edits made through the shell count as changes too.
 		"shell edit":         {[][]core.Call{{shellEdit}}, OutcomeUnverified},
-		"shell edit checked": {[][]core.Call{{shellEdit}, {checkShell}}, OutcomeVerified},
+		"shell edit checked": {[][]core.Call{{shellEdit}, {checkShell}}, OutcomeChecked},
 		// Test caches are not changes.
 		"cache only": {[][]core.Call{{cacheOnly}}, OutcomeNoChanges},
 	} {
@@ -97,7 +97,7 @@ func TestBuildAloneIsNotVerification(t *testing.T) {
 		wantCheck string
 	}{
 		"build only":        {"", OutcomeUnverified, "build"},
-		"tests on reminder": {stubGo + "go test ./...", OutcomeVerified, "test"},
+		"tests on reminder": {stubGo + "go test ./...", OutcomeChecked, "test"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, root := testAgent(t)
@@ -107,7 +107,7 @@ func TestBuildAloneIsNotVerification(t *testing.T) {
 			reminders, turn := 0, 0
 			a.Provider = modelFunc(func(_ context.Context, h []core.Message, _ []core.Tool, _ func(string)) (core.Reply, error) {
 				turn++
-				if last := h[len(h)-1]; last.Role == "user" && last.Content == buildOnlyCheckPrompt {
+				if last := h[len(h)-1]; last.Role == "user" && strings.HasPrefix(last.Content, buildOnlyCheckPrompt) {
 					reminders++
 					if tc.after != "" {
 						return answer(toolCall("t", "shell", map[string]any{"command": tc.after})), nil
@@ -164,7 +164,7 @@ func TestCompletionCheck(t *testing.T) {
 			if checks {
 				want = 0
 			}
-			if reminders != want || lastOutcome(t, a) != OutcomeVerified {
+			if reminders != want || lastOutcome(t, a) != OutcomeChecked {
 				t.Fatalf("reminders %d want %d, outcome %s", reminders, want, lastOutcome(t, a))
 			}
 		})
@@ -299,7 +299,7 @@ func TestCompletionCheckSelectedTests(t *testing.T) {
 			if reminders != tc.want {
 				t.Fatalf("reminders %d want %d", reminders, tc.want)
 			}
-			if lastOutcome(t, a) != OutcomeVerified {
+			if lastOutcome(t, a) != OutcomeChecked {
 				t.Fatal(lastOutcome(t, a))
 			}
 		})

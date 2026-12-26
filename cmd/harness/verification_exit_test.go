@@ -75,7 +75,7 @@ func TestHeadlessVerificationSlice(t *testing.T) {
 		outcome  string
 	}{
 		"pwd only":      {[][2]string{edit, {"shell", `{"command":"pwd"}`}}, nil, 0, "unverified"},
-		"valid check":   {[][2]string{edit, {"shell", `{"command":"grep -q beta note.txt"}`}}, nil, 0, "verified"},
+		"valid check":   {[][2]string{edit, {"shell", `{"command":"grep -q beta note.txt"}`}}, nil, 0, "checked"},
 		"failing check": {[][2]string{edit}, map[string]any{"command": "grep -q gamma note.txt", "repair_attempts": 0}, 6, "failed_verification"},
 		"repaired": {[][2]string{edit, {"create_file", `{"path":"fixed.txt","content":"gamma\n"}`}},
 			map[string]any{"command": "test -f fixed.txt", "repair_attempts": 1}, 0, "verified"},

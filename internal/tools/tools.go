@@ -42,6 +42,9 @@ type Result struct {
 	// Budget is a run-budget note the runtime adds to the newest result of
 	// a batch (see runtime/budget.go); tools never set it.
 	Budget string `json:"budget,omitempty"`
+	// Note is the runtime's remark on this result, for the model (see
+	// runtime/circles.go); tools never set it.
+	Note string `json:"note,omitempty"`
 }
 type Engine struct {
 	root, artifacts string
@@ -1327,4 +1330,10 @@ func (e *Engine) sandboxPolicy(ctx context.Context) *sandbox.Policy {
 		return nil
 	})
 	return &p
+}
+
+// WasRead reports whether this engine has read or written path.
+func (e *Engine) WasRead(path string) bool {
+	p, err := e.clean(path, false)
+	return err == nil && e.lastSeen(p) != ""
 }

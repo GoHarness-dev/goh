@@ -97,7 +97,7 @@ func TestShellCheckEvidence(t *testing.T) {
 	d := lastFinished(t, a)
 	detail, _ := d["verification_detail"].(map[string]any)
 	ev, _ := detail["evidence"].(map[string]any)
-	if d["outcome"] != OutcomeVerified || ev["source"] != "shell" || ev["kind"] != "assert" || ev["command"] != "test -f new.txt" || ev["revision"] == "" {
+	if d["outcome"] != OutcomeChecked || ev["source"] != "shell" || ev["kind"] != "assert" || ev["command"] != "test -f new.txt" || ev["revision"] == "" {
 		t.Fatalf("%v", d)
 	}
 }
@@ -418,7 +418,7 @@ func TestReadOnlyCheckStillSeesOutOfBandChanges(t *testing.T) {
 	if !readOnlyCommand("test -f new.txt") {
 		t.Fatal("precondition: the check must be recognized as read-only")
 	}
-	if got := lastFinished(t, a)["outcome"]; got == OutcomeVerified {
+	if got := lastFinished(t, a)["outcome"]; got == OutcomeVerified || got == OutcomeChecked {
 		t.Fatalf("an out-of-band change before a read-only check was missed: %v", lastFinished(t, a))
 	}
 }
@@ -435,11 +435,11 @@ func TestHandledCheckFailureIsNotVerification(t *testing.T) {
 		"test -f missing.txt\necho done":     OutcomeUnverified,
 		"(test -f missing.txt); true":        OutcomeUnverified,
 		"test -f missing.txt":                OutcomeUnverified, // ordinary failure
-		"test -f new.txt":                    OutcomeVerified,   // direct pass
-		"cd . && test -f new.txt":            OutcomeVerified,
-		"echo checking; test -f new.txt":     OutcomeVerified, // the check's status is the command's
-		"test -f new.txt && echo passed":     OutcomeVerified,
-		"test -f new.txt && test -s new.txt": OutcomeVerified,
+		"test -f new.txt":                    OutcomeChecked,    // direct pass
+		"cd . && test -f new.txt":            OutcomeChecked,
+		"echo checking; test -f new.txt":     OutcomeChecked, // the check's status is the command's
+		"test -f new.txt && echo passed":     OutcomeChecked,
+		"test -f new.txt && test -s new.txt": OutcomeChecked,
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			a, _ := testAgent(t)
@@ -524,7 +524,7 @@ func TestCachedPassAndFormatThenTestVerifyARun(t *testing.T) {
 				[]core.Call{toolCall("t", "shell", map[string]any{"command": command})},
 			)
 			a.Run(context.Background(), "go")
-			if got := lastFinished(t, a)["outcome"]; got != OutcomeVerified {
+			if got := lastFinished(t, a)["outcome"]; got != OutcomeChecked {
 				t.Fatalf("outcome %v", got)
 			}
 		})

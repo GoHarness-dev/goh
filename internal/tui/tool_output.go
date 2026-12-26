@@ -15,6 +15,7 @@ func historyToolParts(raw string) (mark, content string) {
 		Content *string
 		Error   bool
 		Budget  string // a run-budget note for the model; not shown
+		Note    string // a remark for the model; the event is shown instead
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
