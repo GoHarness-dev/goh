@@ -600,7 +600,8 @@ Without `verify`, a run that changed files is reminded once before it finishes w
 passed after the last change; only a build, lint or type check did; the passing checks used a fake, mock or stub the model wrote; or the
 only passing tests were picked by name (`go test -run`, `pytest -k` or `::`, `jest -t`,
 `cargo test NAME` and similar), in which case it is asked to run the full tests of what it changed.
-A run that changed only documents or data is asked to compare them with the request instead.
+When the request names a text document that was already there (`Follow docs/rules.md`), the run is also
+asked once to compare its result with that document's rules, even after a passing check.
 It is also reminded once of files the request names that do not exist, and of files the request says must
 stay as they are but that changed. `"completion_check": false` turns the reminder off.
 

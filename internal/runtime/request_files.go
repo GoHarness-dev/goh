@@ -119,21 +119,64 @@ func (a *Agent) missingFiles() []string {
 	}
 	var out []string
 	for _, p := range a.request.named {
-		if filepath.IsAbs(p) {
-			rel, err := filepath.Rel(a.Store.Project, p)
-			if err != nil {
-				continue
-			}
-			p = rel
-		}
-		p = filepath.Clean(p)
-		if !filepath.IsLocal(p) || has(a.startFiles, filepath.ToSlash(p)) || has(now, filepath.ToSlash(p)) {
+		p, ok := a.inProject(p)
+		if !ok || has(a.startFiles, filepath.ToSlash(p)) || has(now, filepath.ToSlash(p)) {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(a.Store.Project, p)); err != nil && !slices.Contains(out, p) { // it may be ignored by the survey
 			out = append(out, p)
 		}
 	}
+	return out
+}
+
+// inProject returns a path the request names relative to the project.
+func (a *Agent) inProject(p string) (string, bool) {
+	if filepath.IsAbs(p) {
+		rel, err := filepath.Rel(a.Store.Project, p)
+		if err != nil {
+			return "", false
+		}
+		p = rel
+	}
+	p = filepath.Clean(p)
+	return p, filepath.IsLocal(p)
+}
+
+// namedDocuments lists the text documents the request names that were there
+// when the run began and are unchanged: what the work can be compared with. A
+// document the run changed is the work itself.
+func (a *Agent) namedDocuments() []string {
+	if a.startFiles == nil {
+		return nil
+	}
+	now, _, ok := a.Tools.Survey()
+	if !ok {
+		return nil
+	}
+	var out []string
+	add := func(p string) {
+		if now[p] == a.startFiles[p] && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	for _, p := range a.request.named {
+		p, ok := a.inProject(p)
+		p = filepath.ToSlash(p)
+		if !ok || !slices.Contains([]string{".md", ".txt", ".rst"}, path.Ext(p)) {
+			continue
+		}
+		if _, exists := a.startFiles[p]; exists {
+			add(p)
+			continue
+		}
+		for f := range a.startFiles { // named without its folder
+			if strings.HasSuffix(f, "/"+p) {
+				add(f)
+			}
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 

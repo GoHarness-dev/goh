@@ -268,3 +268,67 @@ func TestMissingFileIsAskedForAtTheEnd(t *testing.T) {
 		t.Fatal(status, err, asked, turn)
 	}
 }
+
+// Before it ends, a run is asked once to compare its result with the documents
+// its request points at, also when a check has passed: that check shows only
+// what it covers.
+func TestFinishingComparesWithNamedDocuments(t *testing.T) {
+	testutil.RequireUnixShell(t)
+	for name, tc := range map[string]struct {
+		prompt string
+		check  bool   // a check passed after the change
+		edit   string // the file the run changes
+		want   string // the documents it is asked about, "" for none
+	}{
+		"checked":              {"Follow docs/rules.md and fix app.py", true, "app.py", "docs/rules.md"},
+		"unchecked":            {"Follow docs/rules.md and fix app.py", false, "app.py", "docs/rules.md"},
+		"named without folder": {"Follow rules.md and fix app.py", true, "app.py", "docs/rules.md"},
+		"no document named":    {"Fix app.py", true, "app.py", ""},
+		"document is the work": {"Correct docs/rules.md", true, "docs/rules.md", ""},
+		"document is missing":  {"Fix app.py as in other.md", true, "app.py", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, root := testAgent(t)
+			a.Config.CompletionCheck = nil // default on
+			a.Grants["write_file"], a.Grants["shell"] = true, true
+			os.MkdirAll(filepath.Join(root, "docs"), 0o755)
+			os.WriteFile(filepath.Join(root, "docs/rules.md"), []byte("Reject negative numbers.\n"), 0o600)
+			os.WriteFile(filepath.Join(root, "app.py"), []byte("x = 1\n"), 0o600)
+			var asked []string
+			turn := 0
+			a.Provider = modelFunc(func(_ context.Context, h []core.Message, _ []core.Tool, _ func(string)) (core.Reply, error) {
+				turn++
+				if last := h[len(h)-1]; last.Role == "user" && strings.Contains(last.Content, "[Automatic check") {
+					asked = append(asked, last.Content)
+				}
+				switch turn {
+				case 1:
+					return answer(toolCall("r", "read_file", map[string]any{"path": tc.edit})), nil
+				case 2:
+					return answer(toolCall("w", "write_file", map[string]any{"path": tc.edit, "content": "x = 2\n"})), nil
+				case 3:
+					if tc.check {
+						return answer(toolCall("t", "shell", map[string]any{"command": "test -f app.py"})), nil
+					}
+				}
+				return answer(), nil
+			})
+			if status, err := a.Run(context.Background(), tc.prompt); status != "completed" {
+				t.Fatal(status, err)
+			}
+			got := strings.Join(asked, "\n")
+			if tc.want == "" {
+				if strings.Contains(got, "refers to") {
+					t.Fatalf("asked to compare with a document: %s", got)
+				}
+				return
+			}
+			if len(asked) != 1 || !strings.Contains(got, "refers to "+tc.want+".") {
+				t.Fatalf("asked %d times: %s", len(asked), got)
+			}
+			if strings.Contains(got, "no test, build or other check") == tc.check {
+				t.Fatalf("the reminder to run a check does not match: %s", got)
+			}
+		})
+	}
+}

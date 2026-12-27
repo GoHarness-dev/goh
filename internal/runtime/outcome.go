@@ -383,6 +383,14 @@ const buildOnlyCheckPrompt = "[Automatic check, not a new request] You changed f
 
 const completionCheckPrompt = "[Automatic check, not a new request] You changed files in this run but no test, build or other check has succeeded since your last change. Run the tests that cover your change now, or if there are none, run the changed code on the case from the request, and fix any failure. A build alone does not show it works. If no check applies, say why in one sentence. Then finish: your next reply is the final one, so state what you changed in a sentence or two and the check's result."
 
+const checkTag = "[Automatic check, not a new request]"
+
+// documentsCheckPrompt asks for what a rerun of the project's tests cannot
+// show. In 28 logged runs of a 27B model the check before finishing ran 21
+// times and led to no change: the model ran the same passing tests again,
+// while rules of the document it was given were broken.
+const documentsCheckPrompt = " The request refers to %s. Passing checks show only what they cover, so compare your result with what is written there before you finish. Read it again if you no longer have its text. Go rule by rule, first the rules no check has exercised: values and fields that must be there, limits, which rule goes first, and what counts as invalid input. For code, run a short script with one case per such rule, and take each expected result from the document's words, not from your code. For a file you wrote, compare its entries with their source. Fix what contradicts the document and leave the rest as it is. Keep the comparison out of your reply."
+
 // outputLimitRetries is how often a run goes on after a reply longer than the
 // output limit; past it, the run ends as budget_exhausted.
 const outputLimitRetries = 2
@@ -408,8 +416,8 @@ func (a *Agent) dataProblems() string {
 }
 
 // finalCheck returns what to ask the model before the run ends, at most once
-// per run: to check its changes, and to clean up what the request did not ask
-// for. A named file that is missing or a protected file that changed
+// per run: to check its changes, to compare them with the documents the
+// request names, and to clean up what the request did not ask for. A named file that is missing or a protected file that changed
 // is reason enough on its own; extra files are only mentioned when it is asked anyway.
 func (a *Agent) finalCheck() (prompt, reason string) {
 	if a.completionChecked || a.depth > 0 || a.isPlan() || !a.mayHaveChanged() || a.Config.CompletionCheck != nil && !*a.Config.CompletionCheck {
@@ -417,6 +425,14 @@ func (a *Agent) finalCheck() (prompt, reason string) {
 	}
 	if !a.Config.Experiment(core.ExperimentSubmissionEvidence) && a.needsCompletionCheck() {
 		prompt, reason = a.completionCheck()
+	}
+	if docs := a.namedDocuments(); len(docs) > 0 && a.Config.Verify == nil && !a.Config.Experiment(core.ExperimentSubmissionEvidence) {
+		compare := checkTag + fmt.Sprintf(documentsCheckPrompt, shortList(docs))
+		if prompt == "" {
+			prompt, reason = compare+" Then finish: a reply without a tool call is the final one, so state what you changed and checked in a sentence or two.", "the request names documents to compare with"
+		} else {
+			prompt, reason = compare+strings.TrimPrefix(prompt, checkTag), reason+"; the request names documents to compare with"
+		}
 	}
 	notes, extra := a.fileNotes()
 	why := "files the request protects were changed"
@@ -428,7 +444,7 @@ func (a *Agent) finalCheck() (prompt, reason string) {
 	case prompt != "":
 		return prompt + notes + extra, reason
 	case notes != "":
-		return "[Automatic check, not a new request]" + notes + extra + "\nThen finish: your next reply is the final one.", why
+		return checkTag + notes + extra + "\nThen finish: your next reply is the final one.", why
 	}
 	return "", ""
 }

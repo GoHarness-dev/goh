@@ -8,6 +8,12 @@ for open gaps see [STATUS.md](STATUS.md).
 Unless an entry says otherwise, local runs are on macOS ARM64 (Apple M5 Pro) with the Go version
 pinned in `go.mod` at the time, and live inference used loopback fixtures.
 
+## Unreleased: compare with the documents a request names
+
+`TestFinishingComparesWithNamedDocuments` failed before the change and passes after it. Full `go test ./...` and `go vet ./...`
+pass (27 Dec 2026, macOS ARM64). Run on the requests and files of 28 logged runs, it names a document in 22. No live
+inference and no benchmark round: whether it raises a score is unknown.
+
 ## Unreleased: findings of the logged run
 
 `request_limit_test.go`, `request_files_test.go`, `run_result_test.go`, `memory_test.go`, `shell_env_test.go` and
