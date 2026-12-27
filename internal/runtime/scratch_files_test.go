@@ -62,3 +62,20 @@ func TestScratchFileAccess(t *testing.T) {
 		t.Error("a path outside both folders was allowed")
 	}
 }
+
+// A file written into a new folder gets a checkpoint like any other.
+func TestNewFolderFileHasCheckpoint(t *testing.T) {
+	a, root := testAgent(t)
+	a.Config.Snapshots, a.Config.SnapshotsStrict = true, true
+	a.Approve = func(context.Context, core.Permission) (core.Decision, error) { return core.Decision{Allow: true}, nil }
+	a.Provider = scripted([]core.Call{toolCall("1", "write_file", map[string]any{"path": "out/sub/a.txt", "content": "x\n"})})
+	if status, err := a.Run(context.Background(), "write it"); status != "completed" || err != nil {
+		t.Fatal(status, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "out/sub/a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if points, err := a.Checkpoints(); err != nil || len(points) != 1 || points[0].Files[0] != "out/sub/a.txt" {
+		t.Fatal(points, err)
+	}
+}

@@ -19,6 +19,9 @@ No live inference and no benchmark round for any of these: whether they raise a 
   commands look for it; symlinks, `..`, Git metadata and denied names are refused there too; other tools stay in the project;
   no checkpoint, no changed file, an earlier check stays valid; below the edits level it asks. Failed before the change,
   except the refusals that already held.
+- **Missing folders.** `new_folder_test.go`, `TestSnapshotOfFileInNewFolder`, `TestNewFolderFileHasCheckpoint`: failed before the
+  change. `TestNewFoldersKeepTheBoundary` holds before and after: links, `..`, a file as a folder, Git metadata and denied
+  names create nothing. A snapshot test that refused a path with a missing folder was changed on purpose.
 
 ## Unreleased: compare with the documents a request names
 

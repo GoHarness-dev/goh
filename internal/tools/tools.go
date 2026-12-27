@@ -225,7 +225,7 @@ func baseDefinitions() []Definition {
 		{"glob", "Find files by glob pattern (*, ?, [..], **, {a,b}), optionally under path. Returns up to 100 sorted paths.", s(map[string]any{"pattern": str(), "path": str()}, "pattern")},
 		{"apply_patch", "Apply a multi-file patch with Add/Update/Delete/Move file headers. expected_sha256 maps each existing file it changes to its sha256 from read_file. Each file is written atomically; the patch as a whole is not.", s(map[string]any{"patchText": str(), "patch": map[string]any{"type": "string", "description": "Same as patchText (for models trained on that name); give exactly one of them."}, "expected_sha256": map[string]any{"type": "object", "additionalProperties": str()}})},
 		{"create_file", "Create a new UTF-8 file; fail if it exists. Parent directory must exist.", s(map[string]any{"path": str(), "content": str()}, "path", "content")},
-		{"write_file", "Create a file, or replace all of an existing one you have read; to change part of a file use edit_file. Refused if the file changed since; expected_sha256 is optional." + writeScratchNote, s(write, "path", "content")},
+		{"write_file", "Create a file (and its missing folders), or replace all of an existing one you have read; to change part of a file use edit_file. Refused if the file changed since; expected_sha256 is optional." + writeScratchNote, s(write, "path", "content")},
 		{"edit_file", "Replace exact old_text with new_text in a file you have read; one occurrence unless replace_all. Refused if the file changed since; expected_sha256 is optional.", s(edit, "path", "old_text", "new_text")},
 		{"shell", "Run a shell command in the project. This is not sandboxed." + scratchNote, s(map[string]any{"command": str(), "cwd": str(), "timeout_seconds": number(1, 600)}, "command")},
 	}, jobDefinitions(s, str, number)...)
@@ -693,9 +693,12 @@ func (e *Engine) mutation(r *os.Root, name string, a args) (before, after []byte
 	if err = contentCheck(a.New); err != nil {
 		return
 	}
-	if err = checked(r, a.Path, true); err != nil {
+	// checked stops at the first part that is missing: what comes before it is
+	// inside the boundary, and write_file creates the rest.
+	if err = checked(r, a.Path, true); err != nil && !(name == "write_file" && a.Expected == "" && os.IsNotExist(err)) {
 		return
 	}
+	err = nil
 	_, statErr := r.Lstat(a.Path)
 	missing := os.IsNotExist(statErr)
 	if name == "create_file" || a.Expected == "" && name == "write_file" && missing {
@@ -919,7 +922,7 @@ func (e *Engine) Execute(ctx context.Context, name string, raw json.RawMessage) 
 	}
 	return res
 }
-func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) Result {
+func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) (res Result) {
 	if s, args, ok := e.scratchCall(name, raw); ok {
 		return s.execute(ctx, name, args)
 	}
@@ -1055,6 +1058,17 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		if _, err = rand.Read(nonce); err != nil {
 			return failure(err)
 		}
+		if create && name == "write_file" {
+			made, err := makeFolders(r, filepath.Dir(a.Path))
+			defer func() {
+				if res.Error {
+					removeFolders(r, made) // keeps any that is not empty
+				}
+			}()
+			if err != nil {
+				return failure(err)
+			}
+		}
 		temp := filepath.Join(filepath.Dir(a.Path), ".harness-"+hex.EncodeToString(nonce))
 		f, err := r.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 		if err != nil {
@@ -1119,6 +1133,38 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		return result(out)
 	}
 	return failure(errors.New("unknown tool"))
+}
+
+// makeFolders creates the missing folders of dir and returns them, outermost
+// first.
+func makeFolders(r *os.Root, dir string) (made []string, err error) {
+	for d := dir; d != "."; d = filepath.Dir(d) {
+		if _, err := r.Lstat(d); !os.IsNotExist(err) {
+			break
+		}
+		made = append([]string{d}, made...)
+	}
+	for i, d := range made {
+		if err = r.Mkdir(d, 0o755); err != nil {
+			return made[:i], err
+		}
+		parent, err := r.Open(filepath.Dir(d))
+		if err != nil {
+			return made[:i+1], err
+		}
+		err = platform.SyncDir(parent)
+		parent.Close()
+		if err != nil {
+			return made[:i+1], err
+		}
+	}
+	return made, nil
+}
+
+func removeFolders(r *os.Root, made []string) {
+	for i := len(made) - 1; i >= 0; i-- {
+		r.Remove(made[i])
+	}
 }
 
 // rewriteNote says when replacing a whole file changed little of it. Small

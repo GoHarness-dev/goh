@@ -268,7 +268,7 @@ func TestSnapshotPathsAndSpecialFiles(t *testing.T) {
 	if err := testutil.Mkfifo(t, filepath.Join(p, "pipe")); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"../outside", outside, ".git/index", "link", "pipe", "missing/child", ".", ""} {
+	for _, path := range []string{"../outside", outside, ".git/index", "link", "pipe", ".", ""} {
 		if _, err := m.Capture(context.Background(), []string{path}); err == nil {
 			t.Errorf("accepted %q", path)
 		}
@@ -369,5 +369,34 @@ func TestSnapshotSealFailureRetainsPending(t *testing.T) {
 	pending, _ := m.Pending()
 	if len(pending) != 1 || pending[0].Status != "captured" {
 		t.Fatal("failed seal erased pending")
+	}
+}
+
+// write_file creates missing folders, so a checkpoint must cover a file whose
+// folder does not exist yet: undo removes it, and redo brings it back even
+// when the empty folder is gone by then.
+func TestSnapshotOfFileInNewFolder(t *testing.T) {
+	m, project, _ := setup(t)
+	ctx := context.Background()
+	id := capture(t, m, "out/sub/a.txt")
+	if err := os.MkdirAll(filepath.Join(project, "out/sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	put(t, project, "out/sub/a.txt", "new")
+	seal(t, m, id)
+	if _, err := m.Undo(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(project, "out/sub/a.txt")); !os.IsNotExist(err) {
+		t.Fatal("undo left the file", err)
+	}
+	if err := os.RemoveAll(filepath.Join(project, "out")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Redo(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, project, "out/sub/a.txt"); got != "new" {
+		t.Fatal(got)
 	}
 }
