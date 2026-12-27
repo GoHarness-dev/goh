@@ -108,7 +108,7 @@ if(done.length){const areas={};for(const r of scored)(areas[r.domain||'Other']??
 const list=Object.entries(areas).sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]))
 const bars=(items)=>el('div','bars',...items.flatMap(([n,rs])=>[el('span','',n),track(mean(rs,r=>r.score)),el('span','',pct(mean(rs,r=>r.score))+' ',el('span','muted',' of '+rs.length))]))
 const group=(f,names)=>names.map(([k,n])=>[n,scored.filter(r=>f(r)==k)]).filter(x=>x[1].length)
-const claim=[['verified','“Verified”'],['unverified','“Unverified”'],['failed','“Failed”']].map(([k,n])=>[n,done.filter(r=>r.goh_outcome==k)]);claim.push(['No closing report',done.filter(r=>!['verified','unverified','failed'].includes(r.goh_outcome))])
+const claim=[['verified','“Verified”'],['checked','“Checked”'],['unverified','“Unverified”'],['failed','“Failed”']].map(([k,n])=>[n,done.filter(r=>r.goh_outcome==k)]);claim.push(['No closing report',done.filter(r=>!['verified','checked','unverified','failed'].includes(r.goh_outcome))])
 main.push(el('section','two',el('div','',el('div','head',el('h2','','Score by kind of work'),el('p','','Average, and number of tasks')),bars(list)),
 el('div','',el('div','head',el('h2','','What goh claimed, and what was true')),table(['goh said','Tasks','Really passed','Average score'],claim.filter(x=>x[1].length).map(([n,rs])=>[n,String(rs.length),sum(rs,r=>r.passed)+' ('+Math.round(100*mean(rs,r=>+r.passed))+'%)',pct(mean(rs.filter(r=>r.score!=null),r=>r.score))])),
 el('h3','','By difficulty'),bars(group(r=>r.difficulty,[['easy','Easy'],['medium','Medium'],['hard','Hard'],['expert','Expert']])),
