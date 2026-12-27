@@ -637,7 +637,7 @@ checked between requests, so one request can finish above it.
 | --- | --- |
 | `list_files`, `read_file` | Read the project |
 | `glob`, `grep` | Recursive globs (≤100 files) and Go-regex line search (≤100 lines) |
-| `write_file`, `edit_file` | Hash-guarded file changes (`write_file` creates a file or replaces one) |
+| `write_file`, `edit_file` | Hash-guarded file changes (`write_file` creates a file or replaces one). Like `read_file`, they also work in `$GOH_SCRATCH`, a temporary folder for helper scripts whose files are not project changes |
 | `apply_patch` | Multi-file Add/Update/Delete/Move patches |
 | `shell`, `job_start` | Commands and background jobs |
 | `todowrite` | Session task list (≤1,000 tasks) |

@@ -16,7 +16,7 @@ Each entry lists user-visible changes; evidence for each is in
 - Small models often answered a request for a compaction summary with their next tool call, written as text, and goh kept that as the summary. The request now ends with the instruction instead of the session log. A reply that is only a tool call, or empty, is no longer used: goh lists the earlier summary and the latest steps itself. `/compact` reports it and changes nothing.
 - After a compaction the model still has the current content of the files it works with. The text of a reply cut off at the output limit is kept.
 - A refused edit comes with the file's current content (up to 16 KB). Reading past the end of a file returns its last lines. Line numbers written as text are accepted. A failure hidden by a pipe (`cmd | head`) is reported. An unchanged `write_file` writes nothing and says so.
-- Commands have a scratch folder outside the project, `$GOH_SCRATCH`, removed with the session's jobs.
+- Commands have a scratch folder outside the project, `$GOH_SCRATCH`, removed with the session's jobs. `read_file`, `write_file`, `create_file` and `edit_file` accept paths under it too, and `write_file` says so: models wrote whole helper scripts to `/tmp`, were refused and typed them again. Scratch files get no checkpoint and do not count as changed files.
 - A command that uses three quarters of the machine's memory is stopped (macOS and Linux; a sandbox container has its own limit).
 - `run_finished` adds `files`, `missing_files`, `requests` and `max_requests`; new events `finishing` and `going_in_circles`.
 

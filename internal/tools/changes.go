@@ -11,8 +11,12 @@ import (
 )
 
 // MutationPaths is an admission-time inventory, not a snapshot of the entire
-// process filesystem. Shell commands and formatter side effects are not inferred.
+// process filesystem. Shell commands and formatter side effects are not inferred;
+// a scratch file is not a project file and is left out.
 func (e *Engine) MutationPaths(name string, raw json.RawMessage) ([]string, error) {
+	if e.InScratch(name, raw) {
+		return nil, nil
+	}
 	switch name {
 	case "create_file", "write_file", "edit_file":
 		a, err := decode(name, raw)

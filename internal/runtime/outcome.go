@@ -126,6 +126,9 @@ func (a *Agent) markChanged() {
 // the project (pwd, ls, git status) is no check at all.
 func (a *Agent) trackOutcome(c core.Call, r tools.Result) {
 	if fileChangeTools[c.Function.Name] {
+		if a.Tools.InScratch(c.Function.Name, json.RawMessage(c.Function.Arguments)) {
+			return // not a project file
+		}
 		var done struct {
 			Unchanged bool `json:"unchanged"`
 		}

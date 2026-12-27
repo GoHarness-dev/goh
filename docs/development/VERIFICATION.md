@@ -15,6 +15,10 @@ No live inference and no benchmark round for any of these: whether they raise a 
 - **Summaries that are tool calls.** `summary_test.go`; the tests of the request, the refused replies and `/compact` failed
   before the change. The check was also run on the 11 logged summary replies of the two runs: it refuses the 5 that are
   tool calls and keeps the other 6. Not shown: that the new request makes the model summarize more often.
+- **File tools in the scratch folder.** `scratch_files_test.go` in `internal/tools` and `internal/runtime`: the script is where
+  commands look for it; symlinks, `..`, Git metadata and denied names are refused there too; other tools stay in the project;
+  no checkpoint, no changed file, an earlier check stays valid; below the edits level it asks. Failed before the change,
+  except the refusals that already held.
 
 ## Unreleased: compare with the documents a request names
 

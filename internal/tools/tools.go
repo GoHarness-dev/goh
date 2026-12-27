@@ -87,6 +87,10 @@ type Engine struct {
 	// an edit that gives no expected_sha256.
 	seenMu sync.Mutex
 	seen   map[string]string
+	// scratchEngine works on the scratch folder's files; its shownRoot is put
+	// before their paths in results (see scratchCall).
+	scratchEngine *Engine
+	shownRoot     string
 }
 type args struct {
 	Path     string `json:"path,omitempty"`
@@ -164,6 +168,9 @@ func (e *Engine) Definitions() []Definition {
 					defs[i].Description = strings.Replace(defs[i].Description, scratchNote, "", 1)
 				}
 			}
+			if d.Name == "write_file" && e.Sandbox.Container != "" {
+				defs[i].Description = strings.Replace(d.Description, writeScratchNote, "", 1)
+			}
 		}
 	}
 	return defs
@@ -218,7 +225,7 @@ func baseDefinitions() []Definition {
 		{"glob", "Find files by glob pattern (*, ?, [..], **, {a,b}), optionally under path. Returns up to 100 sorted paths.", s(map[string]any{"pattern": str(), "path": str()}, "pattern")},
 		{"apply_patch", "Apply a multi-file patch with Add/Update/Delete/Move file headers. expected_sha256 maps each existing file it changes to its sha256 from read_file. Each file is written atomically; the patch as a whole is not.", s(map[string]any{"patchText": str(), "patch": map[string]any{"type": "string", "description": "Same as patchText (for models trained on that name); give exactly one of them."}, "expected_sha256": map[string]any{"type": "object", "additionalProperties": str()}})},
 		{"create_file", "Create a new UTF-8 file; fail if it exists. Parent directory must exist.", s(map[string]any{"path": str(), "content": str()}, "path", "content")},
-		{"write_file", "Create a file, or replace all of an existing one you have read; to change part of a file use edit_file. Refused if the file changed since; expected_sha256 is optional.", s(write, "path", "content")},
+		{"write_file", "Create a file, or replace all of an existing one you have read; to change part of a file use edit_file. Refused if the file changed since; expected_sha256 is optional." + writeScratchNote, s(write, "path", "content")},
 		{"edit_file", "Replace exact old_text with new_text in a file you have read; one occurrence unless replace_all. Refused if the file changed since; expected_sha256 is optional.", s(edit, "path", "old_text", "new_text")},
 		{"shell", "Run a shell command in the project. This is not sandboxed." + scratchNote, s(map[string]any{"command": str(), "cwd": str(), "timeout_seconds": number(1, 600)}, "command")},
 	}, jobDefinitions(s, str, number)...)
@@ -335,6 +342,9 @@ func (e *Engine) clean(path string, allowRoot bool) (string, error) {
 
 // cleanIn is clean with absolute paths inside root made relative to it.
 func cleanIn(root, path string, allowRoot bool) (string, error) {
+	if _, ok := cutScratch(path); ok {
+		return "", fmt.Errorf("this tool cannot use %s here; use a shell command", scratchRef)
+	}
 	if root != "" && filepath.IsAbs(path) {
 		rel, err := projectRelative(root, path)
 		if err != nil {
@@ -375,7 +385,7 @@ func projectRelative(root, path string) (string, error) {
 		rest = filepath.Join(filepath.Base(existing), rest)
 		existing = parent
 	}
-	return "", fmt.Errorf("%s is outside the project (%s); file tools work only inside it. For a temporary file, write it from the shell in %s, a folder kept outside the project", path, root, scratchRef)
+	return "", fmt.Errorf("%s is outside the project (%s); file tools work only inside it. For a temporary file use a path under %s/, a folder kept outside the project", path, root, scratchRef)
 }
 
 func clean(path string, allowRoot bool) (string, error) {
@@ -640,9 +650,9 @@ const maxRefusedContent = 16 << 10
 
 func (e *Engine) unseen(path string, b []byte, why string) error {
 	if len(b) > maxRefusedContent || e.denied(path) {
-		return &UnseenError{Path: path, Why: why}
+		return &UnseenError{Path: e.shownRoot + path, Why: why}
 	}
-	return &UnseenError{Path: path, Why: why, Content: string(b), sum: hash(b)}
+	return &UnseenError{Path: e.shownRoot + path, Why: why, Content: string(b), sum: hash(b)}
 }
 
 // MarkSeen records that the content of a refusal has been given to the model,
@@ -651,6 +661,12 @@ func (e *Engine) unseen(path string, b []byte, why string) error {
 // written without seeing the content.
 func (e *Engine) MarkSeen(r *UnseenError) {
 	if r.sum == "" {
+		return
+	}
+	if rel, ok := cutScratch(r.Path); ok {
+		if s := e.scratchFiles(); s != nil {
+			s.MarkSeen(&UnseenError{Path: rel, sum: r.sum})
+		}
 		return
 	}
 	e.seenMu.Lock()
@@ -772,6 +788,9 @@ func (e *Engine) Prepare(name string, raw json.RawMessage) (string, bool, error)
 	}
 	if name == "apply_patch" {
 		return e.preparePatch(raw)
+	}
+	if s, args, ok := e.scratchCall(name, raw); ok {
+		return s.Prepare(name, args)
 	}
 	a, err := decode(name, raw)
 	if err != nil {
@@ -901,6 +920,9 @@ func (e *Engine) Execute(ctx context.Context, name string, raw json.RawMessage) 
 	return res
 }
 func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) Result {
+	if s, args, ok := e.scratchCall(name, raw); ok {
+		return s.execute(ctx, name, args)
+	}
 	if fileMutation(name) || name == "apply_patch" {
 		if paths, err := e.MutationPaths(name, raw); err == nil {
 			if err := e.CheckWritable(paths); err != nil {
@@ -966,7 +988,7 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		}
 		whole := a.Start == 0 && a.End == 0
 		if total == 0 && whole {
-			return result(map[string]any{"path": a.Path, "content": "", "sha256": hash(b), "total_lines": 0})
+			return result(map[string]any{"path": e.shownRoot + a.Path, "content": "", "sha256": hash(b), "total_lines": 0})
 		}
 		if a.Start == 0 {
 			a.Start = 1
@@ -997,7 +1019,7 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		if a.End == total {
 			endOffset = len(b) // through the end, final newline included
 		}
-		out := map[string]any{"path": a.Path, "content": string(b[startOffset:endOffset]), "sha256": hash(b), "start_line": a.Start, "end_line": a.End, "total_lines": total}
+		out := map[string]any{"path": e.shownRoot + a.Path, "content": string(b[startOffset:endOffset]), "sha256": hash(b), "start_line": a.Start, "end_line": a.End, "total_lines": total}
 		if note != "" {
 			out["note"] = note
 		}
@@ -1010,11 +1032,11 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 			// window of the start stayed in the conversation and was resent
 			// with every later request (5.7x the input tokens), while models
 			// told the length went to grep and a short line range.
-			return failure(fmt.Errorf("%s has %d lines (%d KB), more than one result holds; read a line range with start_line and end_line, or grep for what you need", a.Path, total, len(b)>>10))
+			return failure(fmt.Errorf("%s has %d lines (%d KB), more than one result holds; read a line range with start_line and end_line, or grep for what you need", e.shownRoot+a.Path, total, len(b)>>10))
 		}
 		// An explicit range that is too large: the lines from start_line
 		// that fit, whole lines only, and how to continue.
-		return readWindow(b, a.Path, a.Start, startOffset, endOffset, total)
+		return readWindow(b, e.shownRoot+a.Path, a.Start, startOffset, endOffset, total)
 	case "glob":
 		return globFiles(ctx, r, a, e.denied)
 	case "list_files", "search", "grep":
@@ -1026,7 +1048,7 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		}
 		if !create && bytes.Equal(before, after) {
 			e.remember(a.Path, after)
-			return result(map[string]any{"path": a.Path, "sha256": hash(after), "bytes": len(after), "created": false, "unchanged": true,
+			return result(map[string]any{"path": e.shownRoot + a.Path, "sha256": hash(after), "bytes": len(after), "created": false, "unchanged": true,
 				"note": "Nothing was written: the file already has exactly this content. Go on with the next step."})
 		}
 		nonce := make([]byte, 12)
@@ -1088,7 +1110,7 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 			return failure(fmt.Errorf("file published but parent directory synchronization failed: %w", syncErr))
 		}
 		e.remember(a.Path, after)
-		out := map[string]any{"path": a.Path, "sha256": hash(after), "bytes": len(after), "created": create}
+		out := map[string]any{"path": e.shownRoot + a.Path, "sha256": hash(after), "bytes": len(after), "created": create}
 		if name == "write_file" && !create {
 			if note := rewriteNote(before, after); note != "" {
 				out["note"] = note
