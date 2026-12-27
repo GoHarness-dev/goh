@@ -326,6 +326,10 @@ func TestFinishingComparesWithNamedDocuments(t *testing.T) {
 			if len(asked) != 1 || !strings.Contains(got, "refers to "+tc.want+".") {
 				t.Fatalf("asked %d times: %s", len(asked), got)
 			}
+			// Asked for a script, models wrote a large one and then repaired it.
+			if strings.Contains(got, "script") || !strings.Contains(got, "by reading") || !strings.Contains(got, "already checked") || !strings.Contains(got, "do not repair it") {
+				t.Fatalf("the comparison is not bounded: %s", got)
+			}
 			if strings.Contains(got, "no test, build or other check") == tc.check {
 				t.Fatalf("the reminder to run a check does not match: %s", got)
 			}

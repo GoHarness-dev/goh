@@ -11,6 +11,7 @@ pinned in `go.mod` at the time, and live inference used loopback fixtures.
 ## Unreleased: fixes from the 27B logs
 
 No live inference and no benchmark round for any of these: whether they raise a score is unknown.
+Full `go test ./...` and `go vet ./...` pass, race on `internal/tools` and `internal/snapshots` too (28 Dec 2026, macOS ARM64).
 
 - **Summaries that are tool calls.** `summary_test.go`; the tests of the request, the refused replies and `/compact` failed
   before the change. The check was also run on the 11 logged summary replies of the two runs: it refuses the 5 that are
@@ -22,6 +23,9 @@ No live inference and no benchmark round for any of these: whether they raise a 
 - **Missing folders.** `new_folder_test.go`, `TestSnapshotOfFileInNewFolder`, `TestNewFolderFileHasCheckpoint`: failed before the
   change. `TestNewFoldersKeepTheBoundary` holds before and after: links, `..`, a file as a folder, Git metadata and denied
   names create nothing. A snapshot test that refused a path with a missing folder was changed on purpose.
+- **Cheaper comparison with documents.** `TestFinishingComparesWithNamedDocuments` now also fails when the request asks for a
+  script or has no bound; it did before the change. This tests the wording only: the time it saves, and whether it still
+  finds the two real mistakes it found before, needs a benchmark round.
 
 ## Unreleased: compare with the documents a request names
 

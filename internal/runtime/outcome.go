@@ -391,8 +391,10 @@ const checkTag = "[Automatic check, not a new request]"
 // documentsCheckPrompt asks for what a rerun of the project's tests cannot
 // show. In 28 logged runs of a 27B model the check before finishing ran 21
 // times and led to no change: the model ran the same passing tests again,
-// while rules of the document it was given were broken.
-const documentsCheckPrompt = " The request refers to %s. Passing checks show only what they cover, so compare your result with what is written there before you finish. Read it again if you no longer have its text. Go rule by rule, first the rules no check has exercised: values and fields that must be there, limits, which rule goes first, and what counts as invalid input. For code, run a short script with one case per such rule, and take each expected result from the document's words, not from your code. For a file you wrote, compare its entries with their source. Fix what contradicts the document and leave the rest as it is. Keep the comparison out of your reply."
+// while rules of the document it was given were broken. Asked for a script
+// with a case per rule, it then spent up to 11 minutes writing and repairing
+// one, so it is asked to read, and to run only what reading cannot settle.
+const documentsCheckPrompt = " The request refers to %s. Passing checks show only what they cover, so compare your result with what is written there before you finish, by reading: for each rule, find the code or the entry that follows it. Mind values and fields that must be there, limits, which rule goes first, what counts as invalid input, and whether the entries of a file you wrote match their source. Read a file again only if you no longer have its text, and skip rules this run has already checked. Run something only for a rule that reading cannot settle: one short command for that one case. If the command itself is wrong, do not repair it; decide by reading. Fix only what contradicts the document's words, and leave what it does not settle as it is. Keep the comparison out of your reply."
 
 // outputLimitRetries is how often a run goes on after a reply longer than the
 // output limit; past it, the run ends as budget_exhausted.
