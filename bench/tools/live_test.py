@@ -47,6 +47,21 @@ class LiveTest(unittest.TestCase):
         self.write('read')
         self.assertIn('SECRET-TEXT', self.get('/events?folder=r1/pawbench/T1/attempt-1')[1])
 
+    def test_overview_leaves_out_a_score_only_title(self):
+        self.addCleanup(setattr, live, 'RESULTS', live.RESULTS)
+        live.RESULTS = pathlib.Path(self.dir.name)
+        d = live.RESULTS / 'pawbench/c1/tasks/T1'
+        d.mkdir(parents=True)
+        (d / 'result.json').write_text(json.dumps({'title': 'SECRET-TITLE', 'domain': 'Finance'}))
+        (self.folder / 'summary.json').write_text(json.dumps({'goh_outcome': 'verified', 'grade': 'SECRET-GRADE'}))
+        for n, (policy, title) in enumerate((('score-only', None), ('read', 'SECRET-TITLE'))):
+            line = {'benchmark': 'pawbench', 'task': 'T1', 'chunk': 'c1', 'read_policy': policy, 'ended': str(n), 'checks_ok': True, 'log_bytes': 1, 'folder': 'pawbench/T1/attempt-1'}
+            (live.LOGS / 'r1/index.jsonl').write_text(json.dumps(line) + '\n')
+            logs = live.snapshot()['logs']  # the run has no manifest yet
+            a = logs['attempts'][0]
+            self.assertEqual((title, 'Finance', 'verified', {'r1': {}}), (a['title'], a['domain'], a['goh_outcome'], logs['runs']))
+            self.assertNotIn('SECRET-GRADE', json.dumps(logs))
+
     def test_time_left_ignores_an_earlier_run(self):
         self.addCleanup(setattr, live, 'RESULTS', live.RESULTS)
         live.RESULTS = pathlib.Path(self.dir.name)

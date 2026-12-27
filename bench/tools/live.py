@@ -21,8 +21,10 @@ LOGS = RESULTS / 'logs'
 # Text fields that say what happened, not what a task contains.
 PLAIN = {'v', 'ts', 'run', 'benchmark', 'task', 'read_policy', 'session', 'parent_session', 'id', 'parent', 'source', 'type', 'name', 'purpose', 'status', 'outcome', 'finish_reason',
          'method', 'closed_by', 'ended_by', 'phase', 'role', 'change', 'what', 'when', 'attributed_by', 'model', 'call_id', 'no_diff', 'kind', 'started', 'ended', 'chunk', 'difficulty', 'request'}
+EXTRA = 'goh_outcome', 'time_ms', 'requests_by_purpose', 'replies_cut_off', 'retries', 'peak_input_tokens', 'tool_calls', 'files_changed', 'grade_checks', 'grade_checks_failed'  # numbers and kinds only
 parsed, parsing = collections.OrderedDict(), threading.Lock()  # events.jsonl -> [bytes read, events], for the last few files looked at
 done = {}  # result.json path -> (mtime, summary); finished results are read once
+extras = {}  # log folder -> what the page adds to its line in index.jsonl
 
 
 def finished(path):
@@ -34,6 +36,7 @@ def finished(path):
         done[path] = stamp, {
             'score': r.get('outcome_score'), 'passed': bool(r.get('task_success')), 'status': r.get('status'),
             'seconds': r.get('elapsed_sec') or 0, 'at': stamp, 'tokens_in': fresh + cached, 'tokens_out': out,
+            'title': r.get('title'), 'domain': r.get('domain'), 'difficulty': r.get('difficulty'),
             'cost': (fresh * PRICES[0] + cached * PRICES[1] + out * PRICES[2]) / 1e6}
     return done[path][1]
 
@@ -150,6 +153,36 @@ def timeline(folder, q):
     return {**out, 'events': hide(new), 'live': hide(now), 'summary': hide(out['summary'])} if masked else out
 
 
+def extra(r):
+    """A finished attempt's kind of task and where its time went. A score-only task's title stays out."""
+    key = r['folder'], r['ended']
+    if key not in extras:
+        try:
+            s = json.loads((LOGS / r['folder'] / 'summary.json').read_text())
+        except (OSError, ValueError):
+            return {}  # being written; asked again next time
+        try:
+            about = finished(RESULTS / r['benchmark'] / r['chunk'] / 'tasks' / r['task'] / 'result.json')
+        except (OSError, ValueError, TypeError):
+            about = {}
+        extras[key] = {**{k: s.get(k) for k in EXTRA}, 'domain': about.get('domain'), 'difficulty': about.get('difficulty'),
+                       'title': about.get('title') if r['read_policy'] == 'read' else None}
+    return extras[key]
+
+
+def settings(run):
+    """The model and limits a run used, from the last process in its manifest."""
+    try:
+        p = json.loads((LOGS / run / 'manifest.json').read_text())['processes'][-1]
+        argv = p['settings']['argv']
+        option = lambda name: argv[argv.index(name) + 1] if name in argv else None
+        return {'model': p['model'].get('name'), 'quantization': p['model'].get('quantization'), 'server': (p.get('model_server') or {}).get('version'),
+                'image': p['settings'].get('image'), 'thinking': option('--thinking'), 'context': option('--context-window'),
+                'turns': option('--max-agent-turns'), 'timeout': option('--timeout')}
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return {}
+
+
 def logged():
     """Every attempt in the logs, newest first, and the state of the logs."""
     rows, running, bad = {}, None, 0
@@ -161,8 +194,9 @@ def logged():
     newest = max(LOGS.glob('*/*/*/attempt-*/live.json'), key=lambda p: p.stat().st_mtime, default=None)
     if newest and time.time() - newest.stat().st_mtime < 60:
         running = str(newest.parent.relative_to(LOGS))
-    rows = sorted(rows.values(), key=lambda r: r['ended'], reverse=True)
-    return {'running': running, 'attempts': rows, 'failed': sum(not r['checks_ok'] for r in rows), 'bytes': sum(r['log_bytes'] for r in rows)}
+    rows = [{**r, **extra(r)} for r in sorted(rows.values(), key=lambda r: r['ended'], reverse=True)]
+    names = {r['folder'].split('/')[0] for r in rows} | ({running.split('/')[0]} if running else set())
+    return {'running': running, 'runs': {n: settings(n) for n in names}, 'attempts': rows, 'failed': sum(not r['checks_ok'] for r in rows), 'bytes': sum(r['log_bytes'] for r in rows)}
 
 
 PAGE = pathlib.Path(__file__).with_name('live.html')
