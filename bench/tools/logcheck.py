@@ -138,7 +138,8 @@ def summarise(folder):
 
     # The two sources against each other.
     pair = lambda p, c: (p or 0, c or 0)
-    outside = collections.Counter(pair(u.get('input_tokens'), u.get('output_tokens')) for u in used if u)
+    graders = {e['id'] for e in by['model_request'] if e['data']['purpose'] == 'grading'}  # the grader's requests, not goh's
+    outside = collections.Counter(pair(u.get('input_tokens'), u.get('output_tokens')) for u in (e['data']['usage'] for e in by['model_reply'] if e['parent'] not in graders) if u)
     inside = collections.Counter(pair(d['data'].get('prompt_tokens'), d['data'].get('completion_tokens')) for d in data('usage'))
     missing, extra = outside - inside, inside - outside
     discarded = len(by['retry']) + len(by['compaction_skipped']) + sum(e['type'] == 'agent_end' and e['data']['data'].get('status') != 'completed' for e in es) + (not ends)

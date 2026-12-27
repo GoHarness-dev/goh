@@ -186,6 +186,19 @@ class RecorderTest(unittest.TestCase):
             path.write_text(''.join(json.dumps(e) + '\n' for e in events))
             self.assertEqual(ok, logcheck.summarise(task.log.folder)['checks']['sources_agree']['ok'], reason)
 
+    def test_goh_need_not_count_the_graders_requests(self):
+        began, task = time.monotonic(), self.begin()
+        self.turn()
+        self.end(task, began)
+        path = task.log.folder / 'events.jsonl'
+        events = logcheck.events(task.log.folder)
+        request = next(e for e in events if e['type'] == 'model_request')
+        events = [e for e in events if e['type'] != 'usage']
+        for purpose, ok in (('turn', False), ('grading', True)):
+            request['data']['purpose'] = purpose
+            path.write_text(''.join(json.dumps(e) + '\n' for e in events))
+            self.assertEqual(ok, logcheck.summarise(task.log.folder)['checks']['sources_agree']['ok'], purpose)
+
     def test_no_secret_reaches_the_log(self):
         began, task = time.monotonic(), self.begin()
         self.turn()
