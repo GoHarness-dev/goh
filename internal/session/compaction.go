@@ -20,7 +20,8 @@ type Compaction struct {
 	Profile   string             `json:"profile,omitempty"`
 	Protocol  string             `json:"protocol,omitempty"`
 	Receipt   *CompactionReceipt `json:"receipt,omitempty"`
-	// Method is "observation_masking" when no summary model was used.
+	// Method says how the view was made without a model's summary, such as
+	// "observation_masking" or "action_list".
 	Method string `json:"method,omitempty"`
 }
 

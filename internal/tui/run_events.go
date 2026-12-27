@@ -63,6 +63,8 @@ func runEventLine(e core.Event) string {
 			how = "older tool output was left out"
 		case d.Method == "large_result_excerpt":
 			how = "a large result was cut to an excerpt"
+		case d.Method == "action_list":
+			how = "the model wrote no summary, so goh listed the latest steps"
 		case d.Method == "superseded_writes":
 			how = "older versions of rewritten files were left out"
 		}

@@ -8,6 +8,14 @@ for open gaps see [STATUS.md](STATUS.md).
 Unless an entry says otherwise, local runs are on macOS ARM64 (Apple M5 Pro) with the Go version
 pinned in `go.mod` at the time, and live inference used loopback fixtures.
 
+## Unreleased: fixes from the 27B logs
+
+No live inference and no benchmark round for any of these: whether they raise a score is unknown.
+
+- **Summaries that are tool calls.** `summary_test.go`; the tests of the request, the refused replies and `/compact` failed
+  before the change. The check was also run on the 11 logged summary replies of the two runs: it refuses the 5 that are
+  tool calls and keeps the other 6. Not shown: that the new request makes the model summarize more often.
+
 ## Unreleased: compare with the documents a request names
 
 `TestFinishingComparesWithNamedDocuments` failed before the change and passes after it. Full `go test ./...` and `go vet ./...`

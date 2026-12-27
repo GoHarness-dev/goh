@@ -732,7 +732,8 @@ reported for them, with a 15% margin. When the context fills, compaction runs:
    pointing to the journal. If the result fits in half the context window, no summary is needed.
    Disable with `"compaction_masking": false`.
 2. **Summary.** Otherwise the model summarises the masked view, preserving the active request,
-   the two most recent tool groups, unresolved calls and the task list.
+   the two most recent tool groups, unresolved calls and the task list. If the reply is no summary
+   (empty, or a tool call written as text), goh lists the latest steps itself.
 
 A tool result larger than the window allows is cut to its beginning plus a note; once it is older,
 it becomes a plain receipt. A fetched page or shell log stays readable through `read_artifact`.

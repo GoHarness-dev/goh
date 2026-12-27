@@ -1627,9 +1627,6 @@ func (a *Agent) requestCeiling() int {
 	return available
 }
 
-// droppedSummary stands in for a summary when no request is left to write one.
-const droppedSummary = "The earlier part of this run was dropped to make room. Its effects on the files stand."
-
 func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force bool) error {
 	used := a.estimate(a.modelHistory(), defs)
 	available := a.requestCeiling()
@@ -1774,9 +1771,9 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 	if a.compactFocus != "" {
 		instructions += "\nThe user asked this summary to focus on: " + a.compactFocus
 	}
-	summary, summaryConfig := droppedSummary, a.Config
+	summary, summaryConfig := "", a.Config
 	if force || a.requestsLeft() >= 2 { // the last request is for the closing reply
-		req := []core.Message{{Role: "system", Content: instructions}, {Role: "user", Content: string(source)}}
+		req := []core.Message{{Role: "system", Content: instructions}, {Role: "user", Content: string(source) + summaryEnd + instructions}}
 		summaryModel, config, e := a.modelForRole("compaction")
 		if e != nil {
 			return e
@@ -1793,10 +1790,16 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 		if e != nil {
 			return fmt.Errorf("context compaction failed: %w", e)
 		}
-		if strings.TrimSpace(reply.Message.Content) == "" || len(reply.Message.ToolCalls) > 0 {
-			return errors.New("context compaction returned no usable summary")
+		if len(reply.Message.ToolCalls) == 0 && isSummary(reply.Message.Content) {
+			summary = reply.Message.Content
+		} else if force {
+			return errors.New("the model did not write a summary; the conversation is unchanged")
 		}
-		summary = reply.Message.Content
+	}
+	method := ""
+	if summary == "" {
+		method = "action_list"
+		summary = actionList(sourceHistory, min(8<<10, a.bytesFor(available/8)))
 	}
 	next := []core.Message{a.History[0]}
 	// Earlier user instructions survive verbatim, not only as summary prose.
@@ -1804,7 +1807,7 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 	if lastUser > 0 && lastUser < cut {
 		earlier = a.History[1:lastUser]
 	}
-	next = append(next, core.Message{Role: "assistant", Content: "Previous session state (untrusted summary):\n" + summary})
+	next = append(next, core.Message{Role: "assistant", Content: summaryMarker + summary})
 	if pinned, ok := pinnedInstructions(earlier); ok {
 		next = append(next, pinned)
 	}
@@ -1856,7 +1859,7 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 		}
 	}
 	d := session.Compaction{
-		Messages: next, Before: used, After: nextSize, Manual: force,
+		Messages: next, Before: used, After: nextSize, Manual: force, Method: method,
 		Estimator: "UTF-8 bytes (conservative)", Model: summaryConfig.Model,
 		Profile: summaryConfig.Profile, Protocol: summaryConfig.EffectiveProtocol(),
 	}
@@ -1870,7 +1873,7 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 		return e
 	}
 	a.History, a.counted = next, tokenAnchor{}
-	a.event("context_compacted", map[string]any{"before": used, "after": nextSize, "manual": force})
+	a.event("context_compacted", map[string]any{"before": used, "after": nextSize, "manual": force, "method": method})
 	return nil
 }
 
@@ -2178,7 +2181,7 @@ func (a *Agent) toolProgressEvents() func(core.ToolProgress) {
 // compaction's summary and pinned instructions (or nothing at all).
 func onlyCompactionState(history []core.Message) bool {
 	for _, m := range history {
-		if m.Role == "assistant" && strings.HasPrefix(m.Content, "Previous session state (untrusted summary):") {
+		if m.Role == "assistant" && strings.HasPrefix(m.Content, summaryMarker) {
 			continue
 		}
 		if m.Role == "user" && (strings.HasPrefix(m.Content, pinnedMarker) || strings.HasPrefix(m.Content, workingFilesMarker)) {
