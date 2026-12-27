@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -84,5 +85,28 @@ func TestFailedWriteRemovesItsFolders(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "kept")); err != nil {
 		t.Fatal("removed a folder that was there before")
+	}
+}
+
+// File tools expand no shell path, so "$TMPDIR/x" must not become a project
+// folder of that name. Web frameworks do name route folders "$id".
+func TestUnexpandedPathMakesNoFolder(t *testing.T) {
+	e, root := engine(t)
+	write := func(path string) Result {
+		return run(t, e, "write_file", map[string]any{"path": path, "content": "x"})
+	}
+	for _, path := range []string{"$TMPDIR/a", "${HOME}/a/b", "~/a", "./~/a", "$GOH_SCRATCHX/a", "$MY_DIR2/a", filepath.Join(root, "$HOME", "a")} {
+		if r := write(path); !r.Error || !strings.Contains(r.Content, "not expanded") || !strings.Contains(r.Content, scratchRef+"/") {
+			t.Errorf("%s: %s", path, r.Content)
+		}
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Fatal(entries)
+	}
+	os.Mkdir(filepath.Join(root, "$HOME"), 0o700)
+	for _, path := range []string{"$HOME/a", "$HOME/new/a", "$id/a", "$userId/a", "${id}/a", "routes/$ID/a", "~draft/a", "$/a"} {
+		if r := write(path); r.Error {
+			t.Errorf("%s: %s", path, r.Content)
+		}
 	}
 }

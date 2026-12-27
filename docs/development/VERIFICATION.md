@@ -23,6 +23,7 @@ Full `go test ./...` and `go vet ./...` pass, race on `internal/tools` and `inte
 - **Missing folders.** `new_folder_test.go`, `TestSnapshotOfFileInNewFolder`, `TestNewFolderFileHasCheckpoint`: failed before the
   change. `TestNewFoldersKeepTheBoundary` holds before and after: links, `..`, a file as a folder, Git metadata and denied
   names create nothing. A snapshot test that refused a path with a missing folder was changed on purpose.
+  `TestUnexpandedPathMakesNoFolder` (`$TMPDIR/a`, `~/a` refused; `$id/a` and existing folders work) failed before its fix.
 - **Cheaper comparison with documents.** `TestFinishingComparesWithNamedDocuments` now also fails when the request asks for a
   script or has no bound; it did before the change. This tests the wording only: the time it saves, and whether it still
   finds the two real mistakes it found before, needs a benchmark round.

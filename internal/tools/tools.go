@@ -698,7 +698,11 @@ func (e *Engine) mutation(r *os.Root, name string, a args) (before, after []byte
 	if err = checked(r, a.Path, true); err != nil && !(name == "write_file" && a.Expected == "" && os.IsNotExist(err)) {
 		return
 	}
-	err = nil
+	if err != nil {
+		if err = unexpanded(r, a.Path); err != nil {
+			return
+		}
+	}
 	_, statErr := r.Lstat(a.Path)
 	missing := os.IsNotExist(statErr)
 	if name == "create_file" || a.Expected == "" && name == "write_file" && missing {
@@ -1133,6 +1137,23 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		return result(out)
 	}
 	return failure(errors.New("unknown tool"))
+}
+
+// shellFolder is a folder name only a shell would expand. Lower-case names such
+// as "$id" are route folders of web frameworks.
+var shellFolder = regexp.MustCompile(`^(~|\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\})$`)
+
+// unexpanded refuses a path whose first folder is missing and is a shell
+// variable or "~": creating it would put the file in a folder of that name.
+func unexpanded(r *os.Root, path string) error {
+	first, _, inFolder := strings.Cut(path, string(os.PathSeparator))
+	if !inFolder || !shellFolder.MatchString(first) {
+		return nil
+	}
+	if _, err := r.Lstat(first); !os.IsNotExist(err) {
+		return nil
+	}
+	return fmt.Errorf("%s is not expanded here: file tools take a path in the project as it is written. For a temporary file use a path under %s/", first, scratchRef)
 }
 
 // makeFolders creates the missing folders of dir and returns them, outermost
