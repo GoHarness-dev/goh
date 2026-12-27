@@ -174,6 +174,18 @@ class RecorderTest(unittest.TestCase):
             path.write_text(''.join(json.dumps(e) + '\n' for e in events[:1] + steps + events[1:]))
             self.assertEqual(ok, logcheck.summarise(task.log.folder)['checks']['tokens']['ok'], goh_end)
 
+    def test_only_a_reply_cut_off_at_the_limit_may_have_an_unrun_call(self):
+        began, task = time.monotonic(), self.begin()
+        self.turn()
+        self.end(task, began)
+        path = task.log.folder / 'events.jsonl'
+        events = logcheck.events(task.log.folder)
+        reply = next(e for e in events if e['type'] == 'model_reply')
+        for reason, ok in (('tool_calls', False), ('length', True)):
+            reply['data'].update(finish_reason=reason, tool_calls=reply['data']['tool_calls'][:1] + [{'id': 'call_2', 'name': 'shell'}])
+            path.write_text(''.join(json.dumps(e) + '\n' for e in events))
+            self.assertEqual(ok, logcheck.summarise(task.log.folder)['checks']['sources_agree']['ok'], reason)
+
     def test_no_secret_reaches_the_log(self):
         began, task = time.monotonic(), self.begin()
         self.turn()

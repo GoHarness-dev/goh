@@ -154,7 +154,9 @@ def summarise(folder):
     if accepted - offered:
         mismatches.append({'kind': 'goh accepted a call the model did not make', 'count': len(accepted - offered), 'explained': False})
     if left := offered - called.keys():
-        mismatches.append({'kind': 'a call the model made that goh did not run', 'count': len(left), 'explained': len(left - accepted) <= 0 or discarded > 0})
+        # goh discards a reply cut off at the output limit, with the half-written call in it.
+        cut = {c['id'] for r in replies if r['finish_reason'] == 'length' for c in r['tool_calls']}
+        mismatches.append({'kind': 'a call the model made that goh did not run', 'count': len(left), 'explained': not left - accepted - cut or discarded > 0})
     trace = (end or {}).get('provider_trace_usage')
     seen = {k: tokens[k] for k in ('input_tokens', 'cached_tokens', 'output_tokens')}
     if trace and trace != seen:
