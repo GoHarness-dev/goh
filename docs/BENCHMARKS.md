@@ -273,6 +273,22 @@ Each finding gets one row, from the logs to its measured result. A change that d
 A replay rebuilds the recorded conversation up to one moment and asks `qwen3.5:4b` for the next step, once per variant. It is quick but
 small, and says nothing about the end result. The model server stopped during the last two, which is why some have fewer samples.
 
+## Harness-Bench with 27B models
+
+One attempt per task on one Mac (M5 Pro, 24 GB), llama.cpp, 32,768 tokens of context, 60 requests and 1,200 s per task,
+8,192-token replies. Half of the tasks were read for diagnosis, the other half only scored. Costs use Claude Haiku 5.5 prices.
+
+**Qwen3.8-27B** (4-bit, 27 December 2026, goh before the fixes that came from this run, temperature 0.6, thinking `medium`):
+
+| | Tasks | Score | Passed | Tokens per task, in / out | Cost per 100 tasks | Time per task |
+|---|---|---|---|---|---|---|
+| Logs read | 28 | 67.3% | 13 | 144,445 / 10,530 | $0.85 | 413 s |
+| Scored only | 28 | 63.4% | 14 | 127,103 / 8,265 | $0.69 | 319 s |
+| All | 56 of 274 | 65.3% (about 56 to 75) | 27 | 135,774 / 9,397 | $0.77 | 366 s |
+
+Three runs reached the time limit. The benchmark asks the tested model to re-check some failed cases; without those points the
+average is 64.8%. The model has since been replaced, so this result stays as a record and is not a baseline for later runs.
+
 ## Running
 
 **PawBench.** `bench/pawbench/run.py` runs [PawBench](https://github.com/agentscope-ai/PawBench) (150 tasks) with goh, using an
