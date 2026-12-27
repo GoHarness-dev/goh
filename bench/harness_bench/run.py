@@ -2,7 +2,7 @@
 """Run Harness-Bench (github.com/Qihoo360/harness-bench) with goh.
 
   uv run --project research/harness-bench python bench/harness_bench/run.py \\
-    --base-url http://127.0.0.1:11434/v1 --model qwen3.5:4b --thinking off \\
+    --base-url http://127.0.0.1:18080/v1 --model qwen3.8:27b --thinking off \\
     --context-window 32768 --max-tokens 4096 --workers 1 --tasks 028-excel-like-cleaning
 
 Every option goes to the benchmark's own tools/run_benchmark.py, which is used

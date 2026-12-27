@@ -27,7 +27,7 @@ REPLY = sse(choice(reasoning='Let me '), choice(reasoning='think.'), choice(cont
 
 class Model(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
-    seen, pause = [], 0.0
+    seen, pause, props = [], 0.0, {}
 
     def do_POST(self):
         Model.seen.append(self.rfile.read(int(self.headers['Content-Length'])))
@@ -45,10 +45,11 @@ class Model(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
 
     def do_GET(self):
+        body = json.dumps(Model.props if self.path == '/props' else {}).encode()
         self.send_response(200)
-        self.send_header('Content-Length', '2')
+        self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-        self.wfile.write(b'{}')
+        self.wfile.write(body)
 
     def log_message(self, *a):
         pass
@@ -237,6 +238,13 @@ class RecorderTest(unittest.TestCase):
         self.end(again, began)
         self.assertEqual({2}, {e['attempt'] for e in logcheck.events(again.log.folder)})
 
+    def test_llama_server_is_identified(self):
+        Model.props = {'build_info': 'b1', 'model_path': '/m/big.gguf', 'model_ftype': 'Q4'}
+        self.addCleanup(setattr, Model, 'props', {})
+        r = record.Recorder('pawbench', 'y-read-01', f'http://127.0.0.1:{self.model.server_port}/v1', '127.0.0.1', {'model': 'm'})
+        p = json.loads((r.folder / 'manifest.json').read_text())['processes'][-1]
+        self.assertEqual(('/m/big.gguf', 'Q4', 'llama-server b1'), (p['model']['file'], p['model']['quantization'], p['model_server']['version']))
+
     def test_relay_adds_no_delay(self):
         Model.pause = 0.02
         took = []
@@ -249,6 +257,11 @@ class RecorderTest(unittest.TestCase):
 
 
 class PartsTest(unittest.TestCase):
+    def test_server_trouble(self):
+        for line, trouble in ((b'1.23.526.725 W slot failed', True), (b'level=WARN x', True), (b'input truncated', True),
+                              (b'1.23.526.888 I slot release: n_tokens = 4687, truncated = 0', False), (b'1.23.526.722 I slot print_timing', False)):
+            self.assertEqual(trouble, bool(record.re.search(record.SERVER_TROUBLE, line)), line)
+
     def test_diffs_apply(self):
         for a, b in (('', 'x'), ('x', ''), ('a\nb\nc\n', 'a\nB\nc'), ('', '\n\n'), ('1\n2\n3\n4\n5\n6\n7\n8\n9', '0\n1\n2\n4\n5\n6\n7\n8\n9\n10'), ('--- x\n+++ y', '+++ y\n--- z'), ('same', 'same')):
             self.assertEqual(b, logcheck.apply(a, record.unified(a, b)))

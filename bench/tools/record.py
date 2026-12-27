@@ -744,9 +744,10 @@ class Task:
             try:
                 if turn % 10 == 0:
                     self.emit('host', 'resources', machine())
-                    self.emit('model_server', 'model_state', self.r.server('/api/ps'))
+                    if not self.r.llama:  # llama-server has no such state
+                        self.emit('model_server', 'model_state', self.r.server('/api/ps'))
                 for line in tail.lines() if tail else []:
-                    if re.search(rb'level=(WARN|ERROR)|truncat|panic', line):
+                    if re.search(SERVER_TROUBLE, line):
                         self.emit('model_server', 'server_log', {'line': line.decode(errors='replace')})
                 self.live()
             except Exception as e:
@@ -763,6 +764,10 @@ class Task:
         part = self.log.folder / 'live.part'
         part.write_text(json.dumps(now))
         part.rename(self.log.folder / 'live.json')
+
+
+# Ollama's and llama-server's warnings; the latter ends every reply with "truncated = 0".
+SERVER_TROUBLE = rb'level=(WARN|ERROR)|^[\d.:]+ [WE] |truncat(?!ed = 0)|panic'
 
 
 def machine():
@@ -806,18 +811,24 @@ class Recorder:
         m = json.loads(path.read_text()) if path.exists() else {'v': FORMAT, 'run': self.run, 'created': utc(), 'processes': []}
         git = lambda repo, *a: run('git', '-C', str(repo), *a)
         model = settings.get('model')
-        show = self.server('/api/show', {'model': model})
+        props = self.server('/props')  # llama-server; Ollama has no such page
+        self.llama = 'build_info' in props
+        show = {} if self.llama else self.server('/api/show', {'model': model})
         config = ''
         if log := os.environ.get('OLLAMA_LOG'):
             config = next((l.strip() for l in open(log, errors='replace') if 'server config' in l), '')
+        if self.llama:
+            port = str(urllib.parse.urlsplit(self.upstream).port)
+            config = next((l for l in run('ps', '-axo', 'command=').splitlines() if 'llama-server' in l and '--port ' + port in l), '')
         m['processes'].append({
             'started': utc(), 'benchmark': self.benchmark, 'chunk': self.name, 'read_policy': self.policy, 'settings': settings,
             'goh_commit': git(ROOT, 'rev-parse', 'HEAD'), 'goh_source_changes': git(ROOT, 'status', '--porcelain', '--', 'cmd', 'internal', 'go.mod', 'go.sum'),
             'recorder_changes': git(ROOT, 'status', '--porcelain', '--', 'bench'),
             'benchmark_commit': git(ROOT / 'research' / self.benchmark, 'rev-parse', 'HEAD'),
             'model': {'name': model, 'digest': next((x.get('digest') for x in self.server('/api/tags').get('models', []) if x['name'] == model), None),
-                      'details': show.get('details'), 'parameters': show.get('parameters'), 'capabilities': show.get('capabilities')},
-            'model_server': {'version': self.server('/api/version').get('version'), 'config': redact(config)[0]},
+                      'details': show.get('details'), 'parameters': show.get('parameters'), 'capabilities': show.get('capabilities'),
+                      **({'file': props.get('model_path'), 'quantization': props.get('model_ftype')} if self.llama else {})},
+            'model_server': {'version': 'llama-server ' + props['build_info'] if self.llama else self.server('/api/version').get('version'), 'config': redact(config)[0]},
             'machine': {'os': platform.platform(), 'cpu': run('sysctl', '-n', 'machdep.cpu.brand_string'), 'cores': os.cpu_count(),
                         'memory_bytes': int(run('sysctl', '-n', 'hw.memsize') or 0), 'container_engine': run('container', '--version')},
             'pid': os.getpid()})

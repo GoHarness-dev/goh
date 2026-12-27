@@ -61,12 +61,13 @@ def snapshot():
         plan, groups, running, recent = RESULTS / folder / 'plan.tsv', {}, None, []
         for line in plan.read_text().splitlines() if plan.exists() else []:
             stage, group, run, tasks = line.split('\t')
-            g = groups.setdefault((stage, group), {'stage': stage, 'group': group, 'total': 0, 'results': []})
+            g = groups.setdefault((stage, group), {'stage': stage, 'group': group, 'total': 0, 'runs': [], 'results': []})
+            g['runs'].append(run)
             for task in tasks.split(','):
                 g['total'] += 1
                 d = RESULTS / folder / run / 'tasks' / task
                 if (d / 'result.json').exists():
-                    r = {**finished(d / 'result.json'), 'task': task, 'group': group}
+                    r = {**finished(d / 'result.json'), 'task': task, 'group': group, 'stage': stage}
                     g['results'].append(r)
                     recent.append(r)
                 elif d.exists() and (running is None or d.stat().st_mtime > running['seen']):
@@ -82,8 +83,9 @@ def snapshot():
         recent.sort(key=lambda r: -r['at'])
         if running and min(running['quiet'] or 1e9, time.time() - running['seen']) > 900:  # left by a stopped run
             running = None
-        pace = [r['seconds'] for r in recent[:40]]
-        left = sum(r['total'] - r['done'] for r in rows)
+        current = rows[-1]['stage'] if rows else None  # an earlier, stopped run says nothing about this one
+        pace = [r['seconds'] for r in recent if r['stage'] == current][:40]
+        left = sum(r['total'] - r['done'] for r in rows if r['stage'] == current)
         out.append({'title': title, 'rows': rows, 'running': running, 'recent': recent[:12],
                     'left_seconds': left * sum(pace) / len(pace) if pace else None})
     return {'now': time.time(), 'benchmarks': out, 'logs': logged()}

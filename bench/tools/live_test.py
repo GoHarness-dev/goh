@@ -47,6 +47,16 @@ class LiveTest(unittest.TestCase):
         self.write('read')
         self.assertIn('SECRET-TEXT', self.get('/events?folder=r1/pawbench/T1/attempt-1')[1])
 
+    def test_time_left_ignores_an_earlier_run(self):
+        self.addCleanup(setattr, live, 'RESULTS', live.RESULTS)
+        live.RESULTS = pathlib.Path(self.dir.name)
+        for run, seconds in (('old', 10), ('new', 100)):
+            d = live.RESULTS / 'harness-bench' / run / 'tasks/a'
+            d.mkdir(parents=True)
+            (d / 'result.json').write_text(json.dumps({'elapsed_sec': seconds, 'outcome_score': 1}))
+        (live.RESULTS / 'harness-bench/plan.tsv').write_text('Old\tg\told\ta,b,c,d\nNew\tg\tnew\ta,b\n')
+        self.assertEqual(100, live.snapshot()['benchmarks'][0]['left_seconds'])
+
     def test_only_log_folders_are_served(self):
         self.write('read')
         for folder in ('../logs/r1/pawbench/T1/attempt-1', 'r1/../../etc/attempt-1', '/etc', 'r1/pawbench/T1', ''):

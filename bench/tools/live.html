@@ -33,7 +33,7 @@ if(logs.running)health.append(el('p','',link(logs.running,'Watch the running tas
 main.push(health)
 for(const b of d.benchmarks){main.push(el('h2','',b.title));if(!b.rows.length){main.push(el('p','soft','Not started.'));continue}
 const mine=b.rows.filter(r=>r.stage==b.rows.at(-1).stage),sum=k=>mine.reduce((n,r)=>n+r[k],0)
-const runs=logs.attempts.filter(r=>r.benchmark==(b.title=='PawBench'?'pawbench':'harness-bench')&&!r.folder.startsWith('trial'))
+const runs=logs.attempts.filter(r=>r.benchmark==(b.title=='PawBench'?'pawbench':'harness-bench')&&mine.some(m=>m.runs.includes(r.chunk)))
 main.push(el('p','',b.rows.at(-1).stage+': '+sum('done')+' of '+sum('total')+' tasks finished'+(sum('done')?', about '+span(b.left_seconds)+' left at the current pace':'')),bar(sum('done'),sum('total'),b.title+' progress'))
 const t=(k,f)=>runs.reduce((n,r)=>n+f(r[k]),0)
 if(runs.length)main.push(el('div','stats',stat('tokens in',num(t('tokens',v=>v.input_tokens))),stat('tokens out',num(t('tokens',v=>v.output_tokens))),stat('cost on Haiku 5.5','$'+t('cost_usd',v=>v).toFixed(2)),stat('model requests',num(t('requests',v=>v))),stat('tool errors',num(t('tool_errors',v=>v))),stat('did not finish normally',num(runs.filter(r=>r.status!='completed').length))))

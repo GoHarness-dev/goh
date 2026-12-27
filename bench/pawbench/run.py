@@ -3,7 +3,7 @@
 automatic checks.
 
   uv run --project research/harness-bench python bench/pawbench/run.py NAME \\
-    --base-url http://127.0.0.1:11434/v1 --model qwen3.5:4b --thinking medium \\
+    --base-url http://127.0.0.1:18080/v1 --model qwen3.8:27b --thinking medium \\
     --context-window 32768 --max-tokens 8192 --tasks T002,T016
 
 PawBench is used unmodified from a checkout (PAWBENCH_DIR, default
