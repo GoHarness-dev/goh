@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Sanidhya14321/goh/internal/core"
@@ -36,6 +37,97 @@ func (a *Agent) summaryRequest(config core.Config, instructions string, history 
 		return nil, fmt.Errorf("%w: summary input exceeds compaction model context window", errContextBudget)
 	}
 	return req, nil
+}
+
+// summaryArgBytes is how much of a call's arguments a summary request keeps
+// when room is short: a longer one is mostly a file the model wrote.
+const summaryArgBytes = 4000
+
+// shortArguments cuts the middle out of long call arguments.
+func shortArguments(history []core.Message) []core.Message {
+	out := slices.Clone(history)
+	for i, m := range out {
+		for j, c := range m.ToolCalls {
+			args := c.Function.Arguments
+			if len(args) <= summaryArgBytes {
+				continue
+			}
+			if &out[i].ToolCalls[0] == &history[i].ToolCalls[0] {
+				out[i].ToolCalls = slices.Clone(m.ToolCalls)
+			}
+			half := summaryArgBytes / 2
+			out[i].ToolCalls[j].Function.Arguments = strings.ToValidUTF8(args[:half], "") +
+				fmt.Sprintf(" [%d bytes left out of this log only; the call ran in full] ", len(args)-2*half) + strings.ToValidUTF8(args[len(args)-half:], "")
+		}
+	}
+	return out
+}
+
+// originalResults returns history with its receipts replaced by the results
+// they stand for, as far as the journal has them and file_rules allow them.
+func (a *Agent) originalResults(history []core.Message) []core.Message {
+	type key struct {
+		id    string
+		bytes int // some providers use a call id twice
+	}
+	journal := map[key]string{}
+	for _, r := range a.Store.Records() {
+		var m core.Message
+		if r.Type == "message" && json.Unmarshal(r.Data, &m) == nil && m.Role == "tool" {
+			journal[key{m.ToolCallID, len(m.Content)}] = m.Content
+		}
+	}
+	out, calls := slices.Clone(history), map[string]core.Call{}
+	for i, m := range out {
+		for _, c := range m.ToolCalls {
+			calls[c.ID] = c
+		}
+		var r receipt
+		if m.Role != "tool" || !strings.HasPrefix(m.Content, maskPrefix) || json.Unmarshal([]byte(m.Content), &r) != nil {
+			continue
+		}
+		c := calls[m.ToolCallID]
+		content, ok := journal[key{m.ToolCallID, r.Bytes}]
+		if ok && !slices.ContainsFunc(append(a.readSources(c), a.relative(changedPath(c))), a.pathDenied) {
+			out[i].Content = content
+		}
+	}
+	return out
+}
+
+// fullSummaryRequest is the summary request with as many original results as
+// fit: all of them, or else the newest, with long arguments shortened. masked
+// is history with receipts. It reports how many originals replace a receipt.
+func (a *Agent) fullSummaryRequest(config core.Config, instructions string, history, masked []core.Message) ([]core.Message, int, error) {
+	full, restored := a.originalResults(history), 0
+	for i := range full {
+		if full[i].Content != masked[i].Content {
+			restored++
+		}
+	}
+	if req, e := a.summaryRequest(config, instructions, full); e == nil {
+		return req, restored, nil
+	}
+	view := shortArguments(masked)
+	req, err := a.summaryRequest(config, instructions, view)
+	if err != nil {
+		return nil, 0, err
+	}
+	restored = 0
+	for i := len(view) - 1; i >= 0; i-- {
+		receipt := view[i].Content
+		if full[i].Content == receipt {
+			continue
+		}
+		view[i].Content = full[i].Content
+		if longer, e := a.summaryRequest(config, instructions, view); e == nil {
+			req = longer
+			restored++
+		} else {
+			view[i].Content = receipt
+		}
+	}
+	return req, restored, nil
 }
 
 // callMarkup matches a tool call a model wrote as text, closed or cut off.

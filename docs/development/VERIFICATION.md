@@ -14,7 +14,11 @@ No benchmark round or live inference for these. The logs of the 28 readable task
 
 - **Summaries from the original results.** `TestSummaryReadsOriginalResults` failed before the change. In 9 of 12 logged
   summaries the original text fitted by the provider's token counts with 10% to spare; goh's own estimate, 15% on the high
-  side, accepts about 7. The others, and a request refused with status 413, still use the receipts.
+  side, accepts about 7. A request refused with status 413 is sent again with the receipts.
+- **As many original results as fit.** `TestSummaryUsesItsRoomForOriginalResults`: newest first, long arguments cut in the
+  middle, results masked earlier restored from the journal (not for a path `file_rules` deny now); these three cases failed
+  before the change. A calculation outside goh on the 7 logged summary requests with receipts, at goh's estimate: 72 of 119
+  receipts would be results again. Not shown: that the summaries are better, or any effect on a score.
 - **A summary when cleared results are read again.** `TestRepeatedReadsOfMaskedResultsGetASummary`: the four cases that ask
   for a summary failed before the change; one look back, other files, files edited since and too few requests keep plain
   masking, and so does a failed summary. Replayed on the 29 logged compactions, the rule holds in 13, all in the three runs

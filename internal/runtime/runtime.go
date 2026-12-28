@@ -1793,20 +1793,19 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 			return e
 		}
 		summaryConfig = config
-		// The results themselves when they fit: from receipts a summary can
-		// only say that something was read.
-		req, e := a.summaryRequest(config, instructions, a.History[1:1+len(sourceHistory)])
-		original := e == nil && masking
-		if e != nil && masking && maskOnly == nil {
-			req, e = a.summaryRequest(config, instructions, sourceHistory)
-		}
+		// The results themselves as far as they fit: from receipts a summary
+		// can only say that something was read.
+		req, restored, e := a.fullSummaryRequest(config, instructions, a.History[1:1+len(sourceHistory)], sourceHistory)
 		if e != nil {
 			return e
 		}
+		if restored == 0 && maskOnly != nil {
+			return errors.New("no original result fits the summary request")
+		}
 		reply, e := a.completeWithFailover(ctx, "compaction", summaryModel, summaryConfig, req, nil, nil)
 		var refused *provider.HTTPError
-		if original && maskOnly == nil && errors.As(e, &refused) && refused.TooLarge() && a.requestsLeft() >= 2 {
-			if req, e = a.summaryRequest(config, instructions, sourceHistory); e != nil {
+		if restored > 0 && maskOnly == nil && errors.As(e, &refused) && refused.TooLarge() && a.requestsLeft() >= 2 {
+			if req, e = a.summaryRequest(config, instructions, shortArguments(sourceHistory)); e != nil {
 				return e
 			}
 			reply, e = a.completeWithFailover(ctx, "compaction", summaryModel, summaryConfig, req, nil, nil)
