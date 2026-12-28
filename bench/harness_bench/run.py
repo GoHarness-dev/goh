@@ -226,6 +226,18 @@ def main():
 
     run_benchmark.render_harness_config = render_config
     run_benchmark.hook_context = lambda *a, **kw: {**context(*a, **kw), 'service_public_host': host}
+    prepare = run_benchmark.prepare_hook
+
+    def prepare_task(hooks, ctx):
+        # The benchmark runs a task's preparation script only with its
+        # experimental environments on. Without it, 005 has no Git history.
+        task_dir = pathlib.Path(ctx['task'].task_dir)
+        metadata = run_benchmark.yaml.safe_load((task_dir / 'task.yaml').read_text())
+        if script := (metadata.get('environment') or {}).get('prepare'):
+            ctx['run_trusted_helper'](['python3', '-c', (task_dir / 'environment' / pathlib.Path(script).name).read_text()], workdir='/workspace')
+        return prepare(hooks, ctx)
+
+    run_benchmark.prepare_hook = prepare_task
     recorded(run_benchmark, {'argv': sys.argv[1:]})
     sys.argv += ['--harness', 'goh', '--harness-image', image]
     run_benchmark.main()
