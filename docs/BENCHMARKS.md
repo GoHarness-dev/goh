@@ -289,6 +289,19 @@ One attempt per task on one Mac (M5 Pro, 24 GB), llama.cpp, 32,768 tokens of con
 Three runs reached the time limit. The benchmark asks the tested model to re-check some failed cases; without those points the
 average is 64.8%. The model has since been replaced, so this result stays as a record and is not a baseline for later runs.
 
+**Qwen4-27B-A3B-Coder** (community cut of Qwen 4 35B, IQ4_XS, 28 December 2026, the same 56 tasks, goh `d036c40` with the fixes from
+the run above, temperature 1.0, thinking `high`):
+
+| | Tasks | Score | Passed | Tokens per task, in / out | Cost per 100 tasks | Time per task |
+|---|---|---|---|---|---|---|
+| Logs read | 28 | 60.9% | 11 | 245,738 / 14,540 | $1.28 | 222 s |
+| Scored only | 28 | 59.9% | 12 | 177,507 / 10,188 | $0.88 | 151 s |
+| All | 56 of 274 | 60.4% (about 51 to 70) | 23 | 211,622 / 12,364 | $1.08 | 187 s |
+
+On the same tasks this is 4.9 points below Qwen3.8-27B (95% about -12 to +2: 17 better, 17 worse, 22 equal), in half the time. The
+model, temperature, thinking level and goh version all differ, so the gap cannot be assigned to any one of them. One run reached the
+request limit and none the time limit. This is the baseline for later Qwen 4 runs.
+
 ## Running
 
 **PawBench.** `bench/pawbench/run.py` runs [PawBench](https://github.com/agentscope-ai/PawBench) (150 tasks) with goh, using an
