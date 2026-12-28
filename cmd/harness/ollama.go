@@ -22,6 +22,7 @@ import (
 
 	"github.com/Sanidhya14321/goh/internal/core"
 	"github.com/Sanidhya14321/goh/internal/platform"
+	"github.com/Sanidhya14321/goh/internal/provider"
 	"github.com/Sanidhya14321/goh/internal/tui"
 )
 
@@ -241,26 +242,52 @@ func pullModel(ctx context.Context, p core.ProviderPreset, name string, report f
 	return fmt.Errorf("the download of %s ended early (HTTP %d); try again to resume it", name, resp.StatusCode)
 }
 
-// startOllamaForChat offers to start Ollama when new chats use it and it is
-// off. It reports whether the offer was declined.
-func startOllamaForChat() (declined bool, err error) {
+// prepareOllama offers to start Ollama when new chats use it and it is off.
+// notice says what is wrong when the chat's model is not installed, which
+// the first message would only report as a failed request.
+func prepareOllama() (declined bool, notice string, err error) {
 	_, _, cfg, err := userSettings()
 	if err != nil {
-		return false, nil // opening the chat reports it
+		return false, "", nil // opening the chat reports it
 	}
 	p, _ := core.FindPreset("ollama")
 	address, err := url.Parse(p.BaseURL)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	for _, e := range cfg.Providers() {
-		if e.Active && e.Preset == p.ID && refused(address.Host) {
+		if !e.Active || e.Preset != p.ID {
+			continue
+		}
+		if refused(address.Host) {
 			err := offerOllamaStart("")
 			if errors.Is(err, tui.ErrCancelled) {
-				return true, nil
+				return true, "", nil
 			}
-			return err != nil, err
+			if err != nil {
+				return true, "", err
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		models, err := checkRoute(ctx, e.Route(cfg), "", p)
+		return false, missingModel(e.Model, models, err), nil
+	}
+	return false, "", nil
+}
+
+func missingModel(model string, models []provider.ModelInfo, err error) string {
+	var empty ollamaEmpty
+	if errors.As(err, &empty) {
+		return "Ollama is running but has no models. Type /models to download one."
+	}
+	if err != nil {
+		return "" // the chat reports it
+	}
+	for _, m := range models {
+		if m.ID == model {
+			return ""
 		}
 	}
-	return false, nil
+	return "Ollama no longer has " + model + ". Type /models to choose another model."
 }

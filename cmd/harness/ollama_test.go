@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/Sanidhya14321/goh/internal/provider"
 	"github.com/Sanidhya14321/goh/internal/tui"
 )
 
@@ -121,5 +122,21 @@ func TestWithOllamaPassesOtherErrors(t *testing.T) {
 	err := withOllama("", func() error { calls++; return tui.ErrCancelled })
 	if !errors.Is(err, tui.ErrCancelled) || calls != 1 {
 		t.Fatal(err, calls)
+	}
+}
+
+func TestMissingModel(t *testing.T) {
+	have := []provider.ModelInfo{{ID: "a:1b"}}
+	if s := missingModel("a:1b", have, nil); s != "" {
+		t.Error(s)
+	}
+	if s := missingModel("b:1b", have, nil); !strings.Contains(s, "no longer has b:1b") {
+		t.Error(s)
+	}
+	if s := missingModel("b:1b", nil, ollamaEmpty("x")); !strings.Contains(s, "no models") {
+		t.Error(s)
+	}
+	if s := missingModel("b:1b", nil, errors.New("timeout")); s != "" {
+		t.Error("guessed after a failed listing:", s)
 	}
 }

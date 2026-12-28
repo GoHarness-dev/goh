@@ -212,11 +212,12 @@ func chatFirst(args []string) error {
 	askOllama := !chatScopedRoute(args) && !flagGiven(args, "profile") && os.Getenv("HARNESS_PROFILE") == ""
 	for {
 		if askOllama && actionErr == nil {
-			declined, err := startOllamaForChat()
+			declined, warning, err := prepareOllama()
 			if errors.Is(err, tui.ErrHostEnded) {
 				return nil
 			}
 			askOllama, actionErr = !declined, err
+			info = strings.TrimSpace(info + " " + warning)
 		}
 		command := append([]string(nil), args...)
 		if project != "" {
