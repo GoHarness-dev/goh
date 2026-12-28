@@ -16,6 +16,12 @@ No benchmark round or live inference for these. The logs of the 28 readable task
   temporary folder itself, existing files, links and `..` refused, project files under `/tmp` stay project files.
   `TestScratchFileAccess` checks that such a write needs the same access level. Of the 14 refused writes in the logs 11 named
   `/tmp`; the 3 under `/runtime` are still refused, with the scratch folder named in the message.
+- **Whose check it was.** `TestEvidenceSaysWhoseCheckItWas` and the `Checked` row in `TestRunCard`. Replayed on the 17
+  logged `checked` results: 8 of the 12 of kind `run` were only the model's own script. The five test results name the
+  project's own tests, and all five were wrong, so the wording says what ran, not whether the work is right. Whether a
+  script asserts something is read from its text, so a file it runs is not judged.
+- **Not changed: the comparison with named documents.** 10 of the 13 wrong runs that were asked had already run assertions of their own,
+  six of them 10 to 47, and stayed wrong. Asking for more cases has no support in these logs.
 
 ## Unreleased: fixes from the first Qwen 4 batch
 

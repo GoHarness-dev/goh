@@ -3,6 +3,7 @@ package runtime
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -230,7 +231,7 @@ func (a *Agent) trackOutcome(c core.Call, r tools.Result) {
 		}
 	}
 	code := 0
-	a.evidence = &Evidence{Source: "shell", Command: truncateRunes(args.Command, 500), Kind: kind, Scope: scope, Summary: checkSummary(kind, scope, out.Output), Passed: true, ExitCode: &code, Revision: a.fingerprint, FailedBefore: a.failedChecks[strings.TrimSpace(args.Command)]}
+	a.evidence = &Evidence{Source: "shell", Command: truncateRunes(args.Command, 500), Kind: kind, Scope: scope, Summary: a.checkSummary(args.Command, kind, scope, out.Output), Passed: true, ExitCode: &code, Revision: a.fingerprint, FailedBefore: a.failedChecks[strings.TrimSpace(args.Command)]}
 }
 
 // Test runners' own counts of passed tests.
@@ -240,12 +241,12 @@ var (
 )
 
 // checkSummary says in words what a passing check showed, and no more.
-func checkSummary(kind, scope, output string) string {
+func (a *Agent) checkSummary(command, kind, scope, output string) string {
 	switch kind {
 	case "assert":
 		return "a file or output check passed"
 	case "run":
-		return "the program ran without an error"
+		return a.runSummary(command)
 	case "build":
 		return "it builds; nothing tested it"
 	}
@@ -269,7 +270,101 @@ func checkSummary(kind, scope, output string) string {
 	if scope == "selected" {
 		s += " (picked by name)"
 	}
+	if a.changedTests() {
+		s += " (this run changed test files)"
+	}
 	return s
+}
+
+// changedTests reports whether this run wrote or changed a test file.
+func (a *Agent) changedTests() bool {
+	if slices.ContainsFunc(a.changedPaths, isTestPath) {
+		return true
+	}
+	for p, stamp := range a.files {
+		if a.startFiles != nil && a.startFiles[p] != stamp && isTestPath(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// failsOnPurpose finds code that can end a script because a value is wrong.
+var failsOnPurpose = regexp.MustCompile(`(?i)assert|raise|throw|exit|expect|\bdie\b`)
+
+// runSummary says whether a command ran a program of the project or only a
+// script of the model's own. In 28 logged benchmark runs 8 of 12 such results
+// were only that, some of them printing a file, which shows no more than cat.
+func (a *Agent) runSummary(command string) string {
+	own, typed := false, false
+	for _, seg := range programs(command) {
+		if checkKind(seg) != "run" {
+			continue
+		}
+		file, inline := scriptOf(strings.Fields(seg))
+		if !inline && a.isProjectScript(file) {
+			own = false
+			break
+		}
+		own, typed = true, typed || inline
+	}
+	if !own {
+		return "the program ran without an error"
+	}
+	s := "a script that is not part of the project ran without an error"
+	if typed && !failsOnPurpose.MatchString(command) {
+		s += "; it has no assertion"
+	}
+	return s
+}
+
+// scriptOf returns the script file an interpreter runs, or inline when its
+// code is in the command. Both are empty when neither can be told.
+func scriptOf(words []string) (file string, inline bool) {
+	code := "ce" // python -c, node -e, perl -ne
+	switch words[0] {
+	case "bash", "sh", "zsh":
+		code = "c" // -e is errexit
+	case "python", "python3", "node", "ruby", "perl", "php":
+	default:
+		return "", false
+	}
+	for _, w := range words[1:] {
+		switch {
+		case w == "-" || strings.HasPrefix(w, "<<"):
+			return "", true
+		case w == "-m":
+			return "", false
+		case strings.HasPrefix(w, "--"):
+		case strings.HasPrefix(w, "-"):
+			if strings.ContainsRune(code, rune(w[len(w)-1])) {
+				return "", true
+			}
+		default:
+			return strings.Trim(w, `"'`), false
+		}
+	}
+	return "", false
+}
+
+// isProjectScript reports whether file is one of the project's. A command may
+// have changed the folder first, so the end of the path decides.
+func (a *Agent) isProjectScript(file string) bool {
+	if file == "" || a.files == nil {
+		return true // cannot be told
+	}
+	if rel, ok := a.inProject(file); ok {
+		if _, err := os.Stat(filepath.Join(a.projectRoot(), rel)); err == nil {
+			return true // also a file the project ignores
+		}
+	}
+	name := "/" + strings.TrimLeft(filepath.ToSlash(filepath.Clean(file)), "./")
+	for p := range a.files {
+		if strings.HasSuffix("/"+p, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // noticeUntrackedChanges compares the project with the state after the last

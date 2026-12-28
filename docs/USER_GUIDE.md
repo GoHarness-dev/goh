@@ -345,7 +345,7 @@ model chose passed, which proves only what that check tests; `unverified`, `no_c
 and, additively, `verification_detail`: `change_tracking` (`known`, or `unknown` when the project
 is too large or unreadable to fingerprint; the configured verifier then runs after any command
 that may write) and `evidence` (the check behind the outcome: `source` `shell` or `configured`,
-`command`, `summary` in words, `kind` `test`/`build`/`assert`/`run`/`custom`, `scope`, `passed`, `exit_code`,
+`command`, `summary` in words: it says when only a script outside the project ran, or when the run changed the tests that passed, `kind` `test`/`build`/`assert`/`run`/`custom`, `scope`, `passed`, `exit_code`,
 `revision`). Only a recognized check counts as verification: a test runner, an explicit assertion,
 or running the program, judged by the program each part of the
 command runs (so `echo "go test"` is not a test), and a test run whose output says it ran no tests

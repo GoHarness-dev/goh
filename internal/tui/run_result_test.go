@@ -22,7 +22,7 @@ func TestRunCard(t *testing.T) {
 		"checked": {
 			data: map[string]any{"status": "completed", "outcome": "checked", "files": map[string]any{"created": []string{"a.go", "b\nc.go"}, "modified": []string{"d.go"}},
 				"verification_detail": map[string]any{"evidence": map[string]any{"command": "go test ./...", "summary": "3 project tests passed"}}},
-			want: []string{"Created  a.go, b c.go\n", "Changed  d.go", "Proven   3 project tests passed (go test ./...)"},
+			want: []string{"Created  a.go, b c.go\n", "Changed  d.go", "Checked  3 project tests passed (go test ./...)"},
 			not:  []string{"Missing", "Stopped"},
 		},
 		"out of requests": {

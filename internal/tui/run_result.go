@@ -172,18 +172,18 @@ func (r *runResult) card() string {
 		}
 	}
 	if changed {
-		proven := "nothing: no check passed after the last change"
+		head, proven := "Proven", "nothing: no check passed after the last change"
 		switch {
 		case r.failedVerification():
 			proven = "nothing: your check still fails"
 		case r.Outcome == "verified":
 			proven = "your check passed (" + oneLine(r.Command, 60) + ")"
 		case r.Outcome == "checked":
-			proven = r.Summary + " (" + oneLine(r.Command, 60) + ")"
+			head, proven = "Checked", r.Summary+" ("+oneLine(r.Command, 60)+")"
 		case r.Kind == "build":
 			proven = "it builds; nothing tested it"
 		}
-		row("Proven", proven)
+		row(head, proven)
 	}
 	if len(r.Missing) > 0 {
 		row("Missing", strings.Join(r.Missing, ", ")+" (named in your request)")

@@ -239,9 +239,57 @@ func TestCheckSummary(t *testing.T) {
 		"the program ran without an error":       {"run", "", "9 passed"},
 		"a file or output check passed":          {"assert", "", ""},
 	} {
-		if got := checkSummary(in[0], in[1], in[2]); got != want {
+		if got := (&Agent{}).checkSummary("", in[0], in[1], in[2]); got != want {
 			t.Errorf("%v: got %q want %q", in, got, want)
 		}
+	}
+}
+
+// The reason beside the outcome says when the check was the model's own: a
+// script typed into the command, or tests that this run wrote.
+func TestEvidenceSaysWhoseCheckItWas(t *testing.T) {
+	a, root := testAgent(t)
+	for _, p := range []string{"tool.py", "tests/test_a.py", "build/ignored.py"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o700)
+		os.WriteFile(filepath.Join(root, p), nil, 0o600)
+	}
+	a.startFiles = map[string]string{"tool.py": "1", "tests/test_a.py": "1"}
+	a.files = a.startFiles
+	const program, own, none = "the program ran without an error", "a script that is not part of the project ran without an error", "; it has no assertion"
+	for command, want := range map[string]string{
+		"python3 tool.py validate":                              program,
+		"cd sub && python3 -B ../tool.py":                       program,
+		"python3 build/ignored.py":                              program,
+		"./tool.py":                                             program,
+		"go run ./cmd/x":                                        program,
+		"python3 -m tool":                                       program,
+		"bash -e tool.py":                                       program,
+		"python3 tool.py && python3 -c 'print(1)'":              program,
+		"python3 -c 'print(1)'":                                 own + none,
+		"ls -la && python3 -c \"import json; print(1)\"":        own + none,
+		"python3 - <<'EOF'\nprint(1)\nEOF":                      own + none,
+		"python3 <<'EOF'\nprint(1)\nEOF":                        own + none,
+		"python3 -B -c 'assert 1 == 1'":                         own,
+		"node -e 'if (x) throw new Error()'":                    own,
+		"bash -c 'ls'":                                          own + none,
+		"python3 \"$GOH_SCRATCH/check.py\"":                     own,
+		"cd /tmp && PYTHONDONTWRITEBYTECODE=1 python3 check.py": own,
+	} {
+		if got := a.checkSummary(command, "run", "", ""); got != want {
+			t.Errorf("%s: got %q want %q", command, got, want)
+		}
+	}
+
+	if got := a.checkSummary("pytest", "test", "full", "2 passed"); got != "2 project tests passed" {
+		t.Error(got)
+	}
+	a.files = map[string]string{"tool.py": "2", "tests/test_a.py": "1", "tests/test_b.py": "1"}
+	if got := a.checkSummary("pytest", "test", "full", "2 passed"); got != "2 project tests passed (this run changed test files)" {
+		t.Error(got)
+	}
+	a.startFiles, a.files, a.changedPaths = nil, nil, []string{"tests/test_a.py"} // no fingerprint
+	if got := a.checkSummary("pytest", "test", "full", "2 passed"); got != "2 project tests passed (this run changed test files)" {
+		t.Error(got)
 	}
 }
 
