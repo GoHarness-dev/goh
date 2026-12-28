@@ -41,9 +41,29 @@ func cutScratch(path string) (rel string, ok bool) {
 	return "", false
 }
 
-// scratchCall recognizes a file call on the scratch folder. It returns an
-// engine rooted there, with the project engine's checks, and the call's
-// arguments relative to it.
+// tempPath returns the part of an absolute path below the system's temporary
+// folder, where requests and habits put helper scripts. File tools use the
+// scratch folder in its place. A path that exists is left alone: a later
+// command would use that file, not the one written to the scratch folder.
+func (e *Engine) tempPath(path string) (string, bool) {
+	path = filepath.Clean(path)
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		return "", false
+	}
+	if _, err := projectRelative(e.root, path); err == nil {
+		return "", false
+	}
+	for _, dir := range []string{os.TempDir(), "/tmp", "/private/tmp", "/var/tmp"} {
+		if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
+			return rel, true
+		}
+	}
+	return "", false
+}
+
+// scratchCall recognizes a file call on the scratch folder, or on a temporary
+// path that it stands in for. It returns an engine rooted there, with the
+// project engine's checks, and the call's arguments relative to it.
 func (e *Engine) scratchCall(name string, raw json.RawMessage) (*Engine, json.RawMessage, bool) {
 	if e == nil || !scratchFileTools[name] || e.shownRoot != "" || e.Sandbox != nil && e.Sandbox.Container != "" {
 		return nil, nil, false
@@ -59,9 +79,19 @@ func (e *Engine) scratchCall(name string, raw json.RawMessage) (*Engine, json.Ra
 			return nil, nil, false
 		}
 		e.jobs.mu.Lock()
-		dir := e.jobs.scratch
+		made := e.jobs.scratch != ""
 		e.jobs.mu.Unlock()
-		if dir == "" {
+		if made {
+			if s := e.scratchFiles(); s != nil {
+				var err error
+				rel, err = projectRelative(s.root, path)
+				ok = err == nil
+			}
+		}
+		if !ok {
+			rel, ok = e.tempPath(path)
+		}
+		if !ok {
 			return nil, nil, false
 		}
 	}
@@ -69,15 +99,25 @@ func (e *Engine) scratchCall(name string, raw json.RawMessage) (*Engine, json.Ra
 	if s == nil {
 		return nil, nil, false
 	}
-	if !ok {
-		var err error
-		if rel, err = projectRelative(s.root, path); err != nil {
-			return nil, nil, false
-		}
-	}
 	obj["path"], _ = json.Marshal(rel)
 	raw, _ = json.Marshal(obj)
 	return s, raw, true
+}
+
+// noteMoved adds to a write's result that the file is not at the temporary
+// path the call named.
+func noteMoved(r Result, raw json.RawMessage) Result {
+	var args struct{ Path string }
+	var out map[string]any
+	json.Unmarshal(raw, &args)
+	if _, ok := cutScratch(args.Path); ok || r.Error {
+		return r
+	}
+	if _, err := os.Lstat(args.Path); err == nil || json.Unmarshal([]byte(r.Content), &out) != nil {
+		return r
+	}
+	out["note"] = fmt.Sprintf("Written to the path above, not to %s: file tools write only in the project and in %s, which is removed when the session ends. Use the path above in commands. If the request needs the file at %s, copy it there with a shell command.", args.Path, scratchRef, args.Path)
+	return result(out)
 }
 
 // InScratch reports whether a call changes or reads a file of the scratch

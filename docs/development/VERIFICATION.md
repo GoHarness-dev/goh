@@ -8,6 +8,15 @@ for open gaps see [STATUS.md](STATUS.md).
 Unless an entry says otherwise, local runs are on macOS ARM64 (Apple M5 Pro) with the Go version
 pinned in `go.mod` at the time, and live inference used loopback fixtures.
 
+## Unreleased: fixes from the second Qwen 4 batch
+
+No benchmark round or live inference for these. The logs of the 28 readable tasks were read; nothing from them is in the tests.
+
+- **Temporary paths.** `TestTemporaryPathGoesToScratch` failed before the change. It also holds the limits: no write to the
+  temporary folder itself, existing files, links and `..` refused, project files under `/tmp` stay project files.
+  `TestScratchFileAccess` checks that such a write needs the same access level. Of the 14 refused writes in the logs 11 named
+  `/tmp`; the 3 under `/runtime` are still refused, with the scratch folder named in the message.
+
 ## Unreleased: fixes from the first Qwen 4 batch
 
 No benchmark round or live inference for these. The logs of the 28 readable tasks were read; nothing from them is in the tests.

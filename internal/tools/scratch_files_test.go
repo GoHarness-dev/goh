@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Sanidhya14321/goh/internal/sandbox"
+	"github.com/Sanidhya14321/goh/internal/testutil"
 )
 
 func run(t *testing.T, e *Engine, name string, args map[string]any) Result {
@@ -88,7 +90,7 @@ func TestScratchFolderIsABoundary(t *testing.T) {
 	for _, path := range []string{
 		"$GOH_SCRATCH/../" + filepath.Base(filepath.Dir(secret)) + "/secret", "$GOH_SCRATCH/x/../../y", "$GOH_SCRATCH", "$GOH_SCRATCH/", "$GOH_SCRATCHED/x",
 		"$GOH_SCRATCH/link", "$GOH_SCRATCH/folder/secret", filepath.Join(dir, "link"), filepath.Join(dir, "folder", "secret"),
-		filepath.Join(dir, "..", "y"), secret, "$GOH_SCRATCH/.git/config", "$GOH_SCRATCH/a.env", "$GOH_SCRATCH/$GOH_SCRATCH/x",
+		secret, "$GOH_SCRATCH/.git/config", "$GOH_SCRATCH/a.env", "$GOH_SCRATCH/$GOH_SCRATCH/x",
 	} {
 		for _, name := range []string{"read_file", "write_file", "create_file", "edit_file"} {
 			args := map[string]any{"path": path}
@@ -121,6 +123,70 @@ func TestScratchFolderIsABoundary(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(root); len(entries) != 0 {
 		t.Fatal(entries)
+	}
+}
+
+// Requests and habits name /tmp for a helper script. The file goes to the
+// scratch folder, and the result says so; nothing is written to /tmp itself.
+func TestTemporaryPathGoesToScratch(t *testing.T) {
+	testutil.RequireUnixShell(t)
+	t.Setenv("TMPDIR", t.TempDir())
+	e, root := engine(t)
+	defer e.StopJobs()
+	name := "goh-test-" + filepath.Base(root) + strconv.Itoa(os.Getpid())
+	for _, path := range []string{"/tmp/" + name + "/check.py", filepath.Join(os.TempDir(), "own.py")} {
+		r := run(t, e, "write_file", map[string]any{"path": path, "content": "print(1)\n"})
+		if r.Error || !strings.Contains(r.Content, "not to "+path) || !strings.Contains(r.Content, `"path":"$GOH_SCRATCH/`) {
+			t.Fatal(r.Content)
+		}
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatal("written outside the scratch folder:", path, err)
+		}
+		if r := run(t, e, "edit_file", map[string]any{"path": path, "old_text": "1", "new_text": "2"}); r.Error {
+			t.Fatal(r.Content)
+		}
+		if r := run(t, e, "read_file", map[string]any{"path": path}); r.Error || !strings.Contains(r.Content, "print(2)") {
+			t.Fatal(r.Content)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(e.scratch(), name, "check.py")); err != nil || string(b) != "print(2)\n" {
+		t.Fatal(string(b), err)
+	}
+
+	// The scratch folder's own path gets no such note.
+	if r := run(t, e, "write_file", map[string]any{"path": filepath.Join(e.scratch(), "real.py"), "content": "x"}); r.Error || strings.Contains(r.Content, "not to") {
+		t.Fatal(r.Content)
+	}
+
+	// A file that is there is neither read nor silently left behind, and a
+	// path that leads out of the temporary folder is no temporary file.
+	there := filepath.Join(os.TempDir(), "there.py")
+	os.WriteFile(there, []byte("KEY"), 0o600)
+	link := filepath.Join(os.TempDir(), "link")
+	os.Symlink(filepath.Join(root, "missing"), link)
+	for _, path := range []string{there, link, "/tmp", "/tmp/", "/tmp/../goh-test-outside", "/tmpfile/x", "/goh-test-outside/x", "/tmp/x/.git/config"} {
+		for _, tool := range []string{"write_file", "read_file"} {
+			args := map[string]any{"path": path}
+			if tool == "write_file" {
+				args["content"] = "x"
+			}
+			if r := run(t, e, tool, args); !r.Error || strings.Contains(r.Content, "KEY") {
+				t.Errorf("%s %s: %s", tool, path, r.Content)
+			}
+		}
+	}
+	if b, _ := os.ReadFile(there); string(b) != "KEY" {
+		t.Fatal("changed a file outside")
+	}
+	// A link planted in the scratch folder does not lead out of it.
+	os.Symlink(os.TempDir(), filepath.Join(e.scratch(), "out"))
+	if r := run(t, e, "write_file", map[string]any{"path": "/tmp/out/there.py", "content": "x"}); !r.Error {
+		t.Fatal(r.Content)
+	}
+
+	// A project inside the temporary folder keeps its own files.
+	if r := run(t, e, "write_file", map[string]any{"path": filepath.Join(root, "a.py"), "content": "x"}); r.Error || strings.Contains(r.Content, "SCRATCH") {
+		t.Fatal(r.Content)
 	}
 }
 

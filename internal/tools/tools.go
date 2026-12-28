@@ -928,7 +928,11 @@ func (e *Engine) Execute(ctx context.Context, name string, raw json.RawMessage) 
 }
 func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) (res Result) {
 	if s, args, ok := e.scratchCall(name, raw); ok {
-		return s.execute(ctx, name, args)
+		res := s.execute(ctx, name, args)
+		if name == "write_file" || name == "create_file" {
+			return noteMoved(res, raw)
+		}
+		return res
 	}
 	if fileMutation(name) || name == "apply_patch" {
 		if paths, err := e.MutationPaths(name, raw); err == nil {

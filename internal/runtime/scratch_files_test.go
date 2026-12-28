@@ -49,15 +49,20 @@ func TestScratchFileIsNoProjectChange(t *testing.T) {
 func TestScratchFileAccess(t *testing.T) {
 	a, _, ask := accessHarness(t)
 	defer a.Tools.StopJobs()
-	in := map[string]string{"path": "$GOH_SCRATCH/check.py", "content": "x"}
-	if asked, _ := ask("write_file", in); !asked {
-		t.Error("written without asking at the ask level")
+	// A temporary path stands for the scratch folder and needs the same level.
+	paths := []string{"$GOH_SCRATCH/check.py", filepath.Join(os.TempDir(), "elsewhere.py")}
+	for _, path := range paths {
+		if asked, _ := ask("write_file", map[string]string{"path": path, "content": "x"}); !asked {
+			t.Error("written without asking at the ask level:", path)
+		}
 	}
 	a.SetSessionAccess(core.AccessEdits)
-	if asked, _ := ask("write_file", in); asked {
-		t.Error("asked although edits are allowed")
+	for _, path := range paths {
+		if asked, _ := ask("write_file", map[string]string{"path": path, "content": "x"}); asked {
+			t.Error("asked although edits are allowed:", path)
+		}
 	}
-	out := map[string]string{"path": filepath.Join(os.TempDir(), "elsewhere.py"), "content": "x"}
+	out := map[string]string{"path": filepath.Join(filepath.VolumeName(a.Store.Project)+string(os.PathSeparator), "goh-outside", "x.py"), "content": "x"}
 	if asked, _ := ask("write_file", out); !asked {
 		t.Error("a path outside both folders was allowed")
 	}
