@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/json"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -36,13 +37,17 @@ func TestNewFoldersKeepTheBoundary(t *testing.T) {
 			}
 		}
 	}
-	e.DenyPath = func(rel string, _ bool) bool { return filepath.Dir(rel) == "denied/new" }
-	for _, args := range []map[string]any{
+	e.DenyPath = func(rel string, _ bool) bool { return path.Dir(rel) == "denied/new" }
+	calls := []map[string]any{
 		{"path": "../new/a.txt"}, {"path": "new/../../a.txt"}, {"path": filepath.Join(filepath.VolumeName(root)+string(os.PathSeparator), "goh-outside", "new", "a.txt")},
-		{"path": "link/new/a.txt"}, {"path": "inner/new/a.txt"}, {"path": "file/new/a.txt"},
+		{"path": "file/new/a.txt"},
 		{"path": "sub/.git/hooks/pre-commit"}, {"path": "denied/new/a.txt"},
 		{"path": "gone/a.txt", "expected_sha256": hash(nil)},
-	} {
+	}
+	for _, link := range links() {
+		calls = append(calls, map[string]any{"path": link + "/new/a.txt"})
+	}
+	for _, args := range calls {
 		args["content"] = "x"
 		raw, _ := json.Marshal(args)
 		if r := e.Execute(t.Context(), "write_file", raw); !r.Error {

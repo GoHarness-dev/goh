@@ -26,7 +26,7 @@ func run(t *testing.T, e *Engine, name string, args map[string]any) Result {
 func TestFileToolsInScratchFolder(t *testing.T) {
 	e, root := engine(t)
 	defer e.StopJobs()
-	if r := run(t, e, "write_file", map[string]any{"path": "$GOH_SCRATCH/check.py", "content": "print(1)\n"}); r.Error || !strings.Contains(r.Content, `"path":"$GOH_SCRATCH/check.py"`) {
+	if r := run(t, e, "write_file", map[string]any{"path": "$GOH_SCRATCH/check.py", "content": "print(1)\n"}); r.Error || !strings.Contains(r.Content, `"path":"`+scratchRef+`/check.py"`) {
 		t.Fatal(r.Content)
 	}
 	real := filepath.Join(e.scratch(), "check.py")
@@ -78,7 +78,9 @@ func TestScratchFolderIsABoundary(t *testing.T) {
 	secret := filepath.Join(t.TempDir(), "secret")
 	os.WriteFile(secret, []byte("KEY"), 0o600)
 	dir := e.scratch()
+	var linked []string
 	if runtime.GOOS != "windows" {
+		linked = []string{"$GOH_SCRATCH/link", "$GOH_SCRATCH/folder/secret", filepath.Join(dir, "link"), filepath.Join(dir, "folder", "secret")}
 		if err := os.Symlink(secret, filepath.Join(dir, "link")); err != nil {
 			t.Fatal(err)
 		}
@@ -87,11 +89,10 @@ func TestScratchFolderIsABoundary(t *testing.T) {
 		}
 	}
 	e.DenyPath = func(rel string, _ bool) bool { return strings.HasSuffix(rel, ".env") }
-	for _, path := range []string{
-		"$GOH_SCRATCH/../" + filepath.Base(filepath.Dir(secret)) + "/secret", "$GOH_SCRATCH/x/../../y", "$GOH_SCRATCH", "$GOH_SCRATCH/", "$GOH_SCRATCHED/x",
-		"$GOH_SCRATCH/link", "$GOH_SCRATCH/folder/secret", filepath.Join(dir, "link"), filepath.Join(dir, "folder", "secret"),
+	for _, path := range append(linked,
+		"$GOH_SCRATCH/../"+filepath.Base(filepath.Dir(secret))+"/secret", "$GOH_SCRATCH/x/../../y", "$GOH_SCRATCH", "$GOH_SCRATCH/", "$GOH_SCRATCHED/x",
 		secret, "$GOH_SCRATCH/.git/config", "$GOH_SCRATCH/a.env", "$GOH_SCRATCH/$GOH_SCRATCH/x",
-	} {
+	) {
 		for _, name := range []string{"read_file", "write_file", "create_file", "edit_file"} {
 			args := map[string]any{"path": path}
 			switch name {

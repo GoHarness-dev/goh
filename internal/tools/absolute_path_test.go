@@ -43,7 +43,8 @@ func TestAbsolutePathsInsideTheProject(t *testing.T) {
 	if r := call("grep", map[string]any{"pattern": "uno", "path": filepath.Join(root, "pkg")}); r.Error || !strings.Contains(r.Content, "pkg/a.txt") {
 		t.Fatalf("grep: %s", r.Content)
 	}
-	outside := filepath.Join(filepath.Dir(root), "elsewhere.txt")
+	// Not in the temporary folder, whose paths stand for the scratch folder.
+	outside := filepath.Join(filepath.VolumeName(root)+string(os.PathSeparator), "goh-outside", "elsewhere.txt")
 	if r := call("read_file", map[string]any{"path": outside}); !r.Error || !strings.Contains(r.Content, "outside the project") {
 		t.Fatalf("outside path: %s", r.Content)
 	}

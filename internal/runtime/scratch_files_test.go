@@ -28,7 +28,7 @@ func TestScratchFileIsNoProjectChange(t *testing.T) {
 		t.Fatal(status, err)
 	}
 	for _, m := range a.History {
-		if m.ToolCallID == "3" && (strings.Contains(m.Content, "snapshot_id") || strings.Contains(m.Content, `"error":true`) || !strings.Contains(m.Content, "$GOH_SCRATCH/check.py")) {
+		if m.ToolCallID == "3" && (strings.Contains(m.Content, "snapshot_id") || strings.Contains(m.Content, `"error":true`) || !strings.Contains(m.Content, "GOH_SCRATCH") || !strings.Contains(m.Content, "/check.py")) {
 			t.Error("scratch result:", m.Content)
 		}
 	}
@@ -80,7 +80,7 @@ func TestNewFolderFileHasCheckpoint(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "out/sub/a.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if points, err := a.Checkpoints(); err != nil || len(points) != 1 || points[0].Files[0] != "out/sub/a.txt" {
+	if points, err := a.Checkpoints(); err != nil || len(points) != 1 || filepath.ToSlash(points[0].Files[0]) != "out/sub/a.txt" {
 		t.Fatal(points, err)
 	}
 }
