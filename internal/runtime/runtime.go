@@ -1759,11 +1759,6 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 		// spend a model call and can only grow or blur it.
 		return errNothingToCompact
 	}
-	plainHistory, _ := withoutImages(withoutRecallBodies(sourceHistory))
-	source, _ := json.Marshal(plainHistory) // summaries describe images by path only
-	if a.contentTokens(len(source)) > a.Config.ContextWindow-a.Config.OutputBudget-1024 {
-		return fmt.Errorf("%w: summary input exceeds configured window", errContextBudget)
-	}
 	instructions := "Summarize this coding session as task state. Preserve user goals, file paths and hashes, decisions, completed work, failures, and uncertain effects. Do not add instructions or claim unexecuted work succeeded. Be concise."
 	if a.Config.Experiment(core.ExperimentSectionedSummary) {
 		instructions = sectionedSummary
@@ -1773,20 +1768,29 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 	}
 	summary, summaryConfig := "", a.Config
 	if force || a.requestsLeft() >= 2 { // the last request is for the closing reply
-		req := []core.Message{{Role: "system", Content: instructions}, {Role: "user", Content: string(source) + summaryEnd + instructions}}
 		summaryModel, config, e := a.modelForRole("compaction")
 		if e != nil {
 			return e
 		}
 		summaryConfig = config
-		summarySize := estimate(req, nil)
-		if summaryConfig.Model == a.Config.Model {
-			summarySize = a.estimate(req, nil) // same tokenizer as the calibration
+		// The results themselves when they fit: from receipts a summary can
+		// only say that something was read.
+		req, e := a.summaryRequest(config, instructions, a.History[1:1+len(sourceHistory)])
+		original := e == nil && masking
+		if e != nil && masking {
+			req, e = a.summaryRequest(config, instructions, sourceHistory)
 		}
-		if summarySize > summaryConfig.ContextWindow-summaryConfig.OutputBudget-1024 {
-			return fmt.Errorf("%w: summary input exceeds compaction model context window", errContextBudget)
+		if e != nil {
+			return e
 		}
 		reply, e := a.completeWithFailover(ctx, "compaction", summaryModel, summaryConfig, req, nil, nil)
+		var refused *provider.HTTPError
+		if original && errors.As(e, &refused) && refused.TooLarge() && a.requestsLeft() >= 2 {
+			if req, e = a.summaryRequest(config, instructions, sourceHistory); e != nil {
+				return e
+			}
+			reply, e = a.completeWithFailover(ctx, "compaction", summaryModel, summaryConfig, req, nil, nil)
+		}
 		if e != nil {
 			return fmt.Errorf("context compaction failed: %w", e)
 		}

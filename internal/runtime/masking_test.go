@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/Sanidhya14321/goh/internal/provider"
 	"github.com/Sanidhya14321/goh/internal/session"
 )
 
@@ -76,9 +77,10 @@ func TestMaskingCompactsWithoutSummaryModel(t *testing.T) {
 
 func TestMaskingFallsBackToSummaryOfMaskedView(t *testing.T) {
 	a := contextAgent(t)
-	// Large assistant text cannot be masked, so a summary is still required.
+	// Large assistant text cannot be masked, so a summary is still required;
+	// with the results it is too long for one request.
 	a.History = append(a.History, core.Message{Role: "user", Content: "older"}, core.Message{Role: "assistant", Content: strings.Repeat("x", 19000)})
-	readGroups(a, 2, 6000)
+	readGroups(a, 2, 9000)
 	a.History = append(a.History, core.Message{Role: "user", Content: "active"})
 	readGroups(a, 2, 600)
 	m := &summaryModel{summary: "Earlier work summarized."}
@@ -89,8 +91,44 @@ func TestMaskingFallsBackToSummaryOfMaskedView(t *testing.T) {
 	if m.seen == nil {
 		t.Fatal("expected a summary call")
 	}
-	if strings.Contains(m.seen[1].Content, strings.Repeat("a", 6000)) || !strings.Contains(m.seen[1].Content, "masked") {
+	if strings.Contains(m.seen[1].Content, strings.Repeat("a", 9000)) || !strings.Contains(m.seen[1].Content, "masked") {
 		t.Fatal("summarizer should receive the masked view")
+	}
+}
+
+// The model that writes the summary needs the results themselves: from
+// receipts it can only report that something was read.
+func TestSummaryReadsOriginalResults(t *testing.T) {
+	setup := func() *Agent {
+		a := contextAgent(t)
+		// Text the model wrote cannot be masked, so a summary is required.
+		a.History = append(a.History, core.Message{Role: "user", Content: "older"}, core.Message{Role: "assistant", Content: strings.Repeat("x", 22000)})
+		readGroups(a, 1, 3000)
+		a.History = append(a.History, core.Message{Role: "user", Content: "active"})
+		readGroups(a, 2, 3000)
+		return a
+	}
+	a := setup()
+	m := &summaryModel{summary: "Earlier work summarized."}
+	a.Provider = m
+	if e := a.compact(context.Background(), nil); e != nil {
+		t.Fatal(e)
+	}
+	if m.seen == nil || !strings.Contains(m.seen[1].Content, strings.Repeat("a", 3000)) {
+		t.Fatal("the summary request has no original result")
+	}
+
+	// A provider that refuses the longer request gets the masked one.
+	a = setup()
+	var sizes []int
+	a.Provider = modelFunc(func(_ context.Context, h []core.Message, _ []core.Tool, _ func(string)) (core.Reply, error) {
+		if sizes = append(sizes, len(h[1].Content)); len(sizes) == 1 {
+			return core.Reply{}, &provider.HTTPError{Status: 413}
+		}
+		return core.Reply{Message: core.Message{Role: "assistant", Content: "Earlier work summarized."}, Finish: "stop"}, nil
+	})
+	if e := a.compact(context.Background(), nil); e != nil || len(sizes) != 2 || sizes[1] >= sizes[0] {
+		t.Fatal(e, sizes)
 	}
 }
 

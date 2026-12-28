@@ -8,6 +8,14 @@ for open gaps see [STATUS.md](STATUS.md).
 Unless an entry says otherwise, local runs are on macOS ARM64 (Apple M5 Pro) with the Go version
 pinned in `go.mod` at the time, and live inference used loopback fixtures.
 
+## Unreleased: fixes from the first Qwen 4 batch
+
+No benchmark round or live inference for these. The logs of the 28 readable tasks were read; nothing from them is in the tests.
+
+- **Summaries from the original results.** `TestSummaryReadsOriginalResults` failed before the change. In 9 of 12 logged
+  summaries the original text fitted by the provider's token counts with 10% to spare; goh's own estimate, 15% on the high
+  side, accepts about 7. The others, and a request refused with status 413, still use the receipts.
+
 ## Unreleased: fixes from the 27B logs
 
 No live inference and no benchmark round for any of these: whether they raise a score is unknown.
