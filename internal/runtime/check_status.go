@@ -5,8 +5,9 @@ import "strings"
 // checkStatusAttributable reports whether a shell command's exit status can
 // stand for the recognized checks it runs: a failing check must make the
 // whole command fail. That holds for a simple command, for checks joined by
-// && (a failure ends the list with its status), and for a check that is the
-// last command after ; or as the last stage of a pipe. It does not hold when
+// && (a failure ends the list with its status, also when a later part of it is
+// a pipe), and for a check that is the last command after ; or as the last
+// stage of a pipe. It does not hold when
 // a later command runs after the check (; or a newline), the check feeds a
 // pipe, || handles a failure or skips a check, or the command uses syntax
 // this reader does not follow (subshells, groups, substitutions, control
@@ -34,8 +35,8 @@ func checkStatusAttributable(command string) bool {
 		if checkKind(strings.Join(program, " ")) == "" {
 			continue
 		}
-		for _, op := range ops[i:] {
-			if op != "&&" {
+		for j, op := range ops[i:] {
+			if op != "&&" && (op != "|" || j == 0) {
 				return false // a later command's status replaces the check's
 			}
 		}
@@ -82,6 +83,33 @@ func checksAfterChanges(command string) bool {
 		}
 	}
 	return false
+}
+
+// testsThenProgram reports whether a command runs a test runner and, only if
+// that passed, a later program. A result typed into the command itself
+// (echo … > file, tee) is no program's output.
+func testsThenProgram(command string) bool {
+	segs, ops, ok := errexitList(command)
+	if !ok {
+		return false
+	}
+	tested, later := false, false
+	for i, words := range segs {
+		if !tested {
+			tested = i < len(ops) && ops[i] == "&&" && testScope(strings.Join(words, " ")) != ""
+			continue
+		}
+		for _, w := range words {
+			if strings.Contains(w, ">") && !strings.ContainsAny(w, " \n") && w != "2>&1" && !strings.HasSuffix(w, ">/dev/null") {
+				return false
+			}
+		}
+		if words[0] == "tee" {
+			return false
+		}
+		later = later || len(programs(strings.Join(words, " "))) > 0
+	}
+	return later
 }
 
 // shellList splits a command into simple commands and the operators between

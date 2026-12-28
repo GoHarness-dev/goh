@@ -177,6 +177,9 @@ func splitShell(cmd string) [][]string {
 			if !flushCmd() {
 				return nil
 			}
+		case c == '&' && (i > 0 && (r[i-1] == '>' || r[i-1] == '<') || i+1 < len(r) && r[i+1] == '>'):
+			word.WriteRune(c) // 2>&1, &>file: a redirection
+			inWord = true
 		case c == '&':
 			if i+1 >= len(r) || r[i+1] != '&' {
 				return nil // background job

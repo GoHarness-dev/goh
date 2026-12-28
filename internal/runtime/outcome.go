@@ -73,7 +73,7 @@ func (a *Agent) resetOutcome(fingerprint bool) {
 	a.escalatedModel, a.escalatedConfig = nil, core.Config{}
 	a.circles, a.finishBlocks, a.protectedAsked, a.startFiles = circles{}, 0, nil, nil
 	a.runCommands, a.evidenceSubmitted, a.evidenceRevision = nil, false, ""
-	a.fingerprint, a.noFingerprint, a.pendingFingerprint = "", true, nil
+	a.fingerprint, a.files, a.uncounted, a.noFingerprint, a.pendingFingerprint = "", nil, false, true, nil
 	if a.Tools != nil && fingerprint {
 		// Walking a large project takes a noticeable time (about 0.15 s for
 		// 6,000 files), so it runs beside the first model request; nothing
@@ -108,14 +108,14 @@ func (a *Agent) settleFingerprint() {
 	}
 	a.pendingFingerprint = nil
 	<-p.done
-	a.fingerprint, a.noFingerprint, a.startFiles = p.sum, !p.ok, p.files
+	a.fingerprint, a.noFingerprint, a.startFiles, a.files = p.sum, !p.ok, p.files, p.files
 }
 
 // markChanged records a file change: earlier checks no longer cover the
 // project.
 func (a *Agent) markChanged() {
 	a.changedFiles, a.verifiedAfterChange = true, false
-	a.narrowTestPassed, a.fullTestPassed = false, false
+	a.narrowTestPassed, a.fullTestPassed, a.uncounted = false, false, false
 	a.evidence = nil
 }
 
@@ -147,7 +147,7 @@ func (a *Agent) trackOutcome(c core.Call, r tools.Result) {
 			a.wroteTestDouble = true
 		}
 		if !a.noFingerprint {
-			a.fingerprint, _ = a.Tools.Fingerprint()
+			a.files, a.fingerprint, _ = a.Tools.Survey()
 		}
 		return
 	}
@@ -161,6 +161,7 @@ func (a *Agent) trackOutcome(c core.Call, r tools.Result) {
 	if c.Function.Name == "shell" && !r.Error && len(a.runCommands) < 500 {
 		a.runCommands = append(a.runCommands, args.Command)
 	}
+	before, counts := a.files, true
 	if a.noFingerprint {
 		// Changes cannot be detected, so any command that may write leaves
 		// the coverage unknown, and later checks still run.
@@ -174,10 +175,10 @@ func (a *Agent) trackOutcome(c core.Call, r tools.Result) {
 		// it run without asking) skips the project walk; changes from
 		// background jobs are still noticed at the next writing command and
 		// when the run ends.
-		if c.Function.Name != "shell" || !checksAfterChanges(args.Command) {
-			return // the command changed files, so it did not check them
-		}
-		// gofmt -w x.go && go test ./...: the check ran after the changes.
+		// The command changed files, so it did not check them, unless the
+		// check ran after the changes (gofmt -w x.go && go test ./...) or
+		// the changes are only output of a program that ran after the tests.
+		counts = checksAfterChanges(args.Command) || testsThenProgram(args.Command) && a.onlyOutputChanged(before)
 	}
 	if c.Function.Name != "shell" {
 		return
@@ -190,7 +191,7 @@ func (a *Agent) trackOutcome(c core.Call, r tools.Result) {
 		return
 	}
 	if r.Error || *out.ExitCode != 0 {
-		if *out.ExitCode != 0 && checkKind(args.Command) != "" && checkStatusAttributable(args.Command) {
+		if counts && *out.ExitCode != 0 && checkKind(args.Command) != "" && checkStatusAttributable(args.Command) {
 			if a.failedChecks == nil {
 				a.failedChecks = map[string]bool{}
 			}
@@ -205,13 +206,14 @@ func (a *Agent) trackOutcome(c core.Call, r tools.Result) {
 	if kind == "" {
 		return // ran fine, but checked nothing
 	}
-	if !checkStatusAttributable(args.Command) {
-		// The shell may have handled a failing check (|| true, a later
-		// command after ;, a pipe): exit 0 is not evidence it passed.
-		return
-	}
 	if kind == "test" && ranNoTests(out.Output) {
 		return // the runner found no tests: nothing was checked
+	}
+	if !counts || !checkStatusAttributable(args.Command) {
+		// The shell may have handled a failing check (|| true, a later
+		// command after ;, a pipe): exit 0 is not evidence it passed.
+		a.uncounted = true
+		return
 	}
 	if kind == "build" && a.verifiedAfterChange {
 		return // keep the stronger evidence
@@ -278,13 +280,14 @@ func (a *Agent) noticeUntrackedChanges() bool {
 	if a.Tools == nil || a.noFingerprint {
 		return false
 	}
-	now, ok := a.Tools.Fingerprint()
+	files, now, ok := a.Tools.Survey()
 	if !ok {
 		// The project became unreadable or too large during the run.
 		a.noFingerprint, a.changeUnknown = true, true
 		a.verifiedAfterChange, a.evidence = false, nil
 		return true
 	}
+	a.files = files
 	if a.fingerprint == "" || now == a.fingerprint {
 		if a.fingerprint == "" {
 			a.fingerprint = now
@@ -293,6 +296,34 @@ func (a *Agent) noticeUntrackedChanges() bool {
 	}
 	a.fingerprint = now
 	a.markChanged()
+	return true
+}
+
+// outputTypes are data files a program writes as its result, not source.
+var outputTypes = map[string]bool{".json": true, ".jsonl": true, ".csv": true, ".tsv": true, ".txt": true, ".log": true,
+	".md": true, ".xml": true, ".png": true, ".svg": true, ".pdf": true}
+
+// onlyOutputChanged reports whether every change since before is a data file
+// that was not there when the run began and that no edit tool wrote. Source,
+// configuration, fixtures and removed files may be what the tests covered.
+func (a *Agent) onlyOutputChanged(before map[string]string) bool {
+	if a.startFiles == nil || before == nil || len(a.changedPaths) >= 50 { // the list of edits is cut at 50
+		return false
+	}
+	for p, stamp := range a.files {
+		if before[p] == stamp {
+			continue
+		}
+		if _, existed := a.startFiles[p]; existed || !outputTypes[strings.ToLower(filepath.Ext(p))] ||
+			slices.ContainsFunc(a.changedPaths, func(c string) bool { return filepath.ToSlash(filepath.Clean(c)) == p }) {
+			return false
+		}
+	}
+	for p := range before {
+		if _, exists := a.files[p]; !exists {
+			return false
+		}
+	}
 	return true
 }
 
@@ -385,6 +416,8 @@ const selectedTestsCheckPrompt = "[Automatic check, not a new request] The tests
 const buildOnlyCheckPrompt = "[Automatic check, not a new request] You changed files in this run, and only a build, lint or type check has passed since. That shows the code compiles, not that it does what was asked. Run the tests that cover your change, or if there are none, run the changed code on the case from the request, and fix any failure. If that is not possible, say why in one sentence. Then finish: your next reply is the final one, so state what you changed in a sentence or two and the check's result."
 
 const completionCheckPrompt = "[Automatic check, not a new request] You changed files in this run but no test, build or other check has succeeded since your last change. Run the tests that cover your change now, or if there are none, run the changed code on the case from the request, and fix any failure. A build alone does not show it works. If no check applies, say why in one sentence. Then finish: your next reply is the final one, so state what you changed in a sentence or two and the check's result."
+
+const uncountedCheckPrompt = "[Automatic check, not a new request] A check ran after your last change, but goh could not count it: the same command also changed files, or its exit status can hide a failure (a pipe, ; or ||). If its output shows that the tests covering your change ran on the final files and passed, do not run them again. Otherwise run them now as a command of their own, and fix any failure. Then finish: your next reply is the final one, so state what you changed in a sentence or two and the check's result."
 
 const checkTag = "[Automatic check, not a new request]"
 
@@ -480,7 +513,7 @@ func (a *Agent) onlySelectedTests() bool {
 
 var (
 	// testCommandRe finds a test runner invocation in a shell command.
-	testCommandRe = regexp.MustCompile(`(^|[\s;&|(/])(go\s+test|pytest|py\.test|python3?\s+-m\s+(pytest|unittest)|jest|vitest|mocha|cargo\s+(nextest\s+run|test)|npm\s+(run\s+)?test|yarn\s+test|pnpm\s+(run\s+)?test|rspec|phpunit|dotnet\s+test|mvn\s+(test|verify|package)|gradlew?\s+(test|check|build)|make\s+(test|check)|ctest)\b`)
+	testCommandRe = regexp.MustCompile(`(^|[\s;&|(/])(go\s+test|pytest|py\.test|python3?(\s+-[bBdEIOqsSuvx]+)*\s+-m\s+(pytest|unittest)|jest|vitest|mocha|cargo\s+(nextest\s+run|test)|npm\s+(run\s+)?test|yarn\s+test|pnpm\s+(run\s+)?test|rspec|phpunit|dotnet\s+test|mvn\s+(test|verify|package)|gradlew?\s+(test|check|build)|make\s+(test|check)|ctest)\b`)
 	// selectedTestRe finds options that run only tests picked by name.
 	selectedTestRe = regexp.MustCompile(`(\s-run[=\s]|\s-k\s|\s-k=|::|\s-t\s|--testNamePattern|--grep\s|\s--filter[=\s]|\s-Dtest=|--tests\s)`)
 	// skipsTestsRe finds a build told to leave its tests out.
@@ -610,6 +643,9 @@ func (a *Agent) completionCheck() (prompt, reason string) {
 	}
 	if a.evidence != nil && a.evidence.Kind == "build" {
 		return buildOnlyCheckPrompt, "only a build, lint or type check passed after the last change"
+	}
+	if a.uncounted {
+		return uncountedCheckPrompt, "the last check does not show that it passed"
 	}
 	return completionCheckPrompt, "files changed without a passing check"
 }

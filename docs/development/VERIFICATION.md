@@ -19,6 +19,11 @@ No benchmark round or live inference for these. The logs of the 28 readable task
   for a summary failed before the change; one look back, other files, files edited since and too few requests keep plain
   masking, and so does a failed summary. Replayed on the 29 logged compactions, the rule holds in 13, all in the three runs
   with repeated masking. Not shown: that such a run then finishes.
+- **Tests before the program that writes the result.** `TestTestsThenOutputFiles`, `TestCheckStatusAttributable`,
+  `TestInterpreterFlagsBeforeTestRunner` and `TestRedirectedTestRunIsATest` (`2>&1` was read as a background job) failed before the change. Still not counted: a failure hidden by a pipe, `;` or
+  `||`; tests before a changed source, removed file, file that existed at the start, or file an edit tool wrote; files
+  the test run writes itself. Known limit: a new data file that a program writes after the tests is taken as output, even
+  if the project would read it as input.
 
 ## Unreleased: fixes from the 27B logs
 

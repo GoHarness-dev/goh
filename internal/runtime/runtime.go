@@ -120,6 +120,11 @@ type Agent struct {
 	// fingerprint is the project state after the last known change, used to
 	// notice files changed by shell commands and background jobs.
 	fingerprint string
+	// files are the stamps of the files in that state.
+	files map[string]string
+	// uncounted: since the last change a check exited 0 in a command that
+	// does not show it passed.
+	uncounted bool
 	// noFingerprint is set when the project could not be fingerprinted at
 	// the start of the run (too many files that are not ignored), so later
 	// steps do not repeat a walk that cannot succeed.
