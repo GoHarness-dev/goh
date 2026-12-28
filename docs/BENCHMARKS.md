@@ -317,6 +317,35 @@ score. Read tasks: +5.9; scored-only tasks: -2.9. Runs goh reports as `checked` 
 In both runs 005 lacked the Git history its request names, because the benchmark prepares it only with its experimental environments on.
 `run.py` now runs that preparation; 005 scored 0.8 in both runs, and 1.0 in one run with the history.
 
+**A second batch, 46 other tasks** (28 December 2026, goh `bd2dee0`, same model and settings; summaries now take as many original
+results as fit). 56 were planned; the run was stopped with 10 of the scored-only tasks left. The tasks differ from the first batch, so the scores say nothing
+about whether goh got better or worse:
+
+| | Tasks | Score | Passed | Tokens per task, in / out | Cost per 100 tasks | Time per task |
+|---|---|---|---|---|---|---|
+| Logs read | 28 | 52.5% | 7 | 233,832 / 16,414 | $1.37 | 268 s |
+| Scored only | 18 of 28 | 64.8% | 9 | 211,671 / 12,997 | $1.14 | 200 s |
+| All | 46 | 57.3% (about 48 to 67) | 16 | 225,160 / 15,077 | $1.28 | 242 s |
+
+Why the 21 failed tasks with readable logs failed:
+
+| Cause | Tasks | Which |
+|---|---|---|
+| The model's work was wrong | 14 | 048, 062, 148, 152, 154, 163, 165, 180, 182, 192, 193, 199, 200, 256 |
+| The grader applies a rule the task does not state | 6 | 027, 042, 209, 216, 218, 230 |
+| Unclear | 1 | 266 |
+
+- Unstated rules: 042 was refused for containing a class, yet its code gives the reference answer in all 8 hidden cases. 027's grader reads one line
+  at a time, so wrapped list items count as missing. 209, 216 and 230 recorded repeated checks under field names the grader does not know, and 209 also lost its whole
+  score to a sentence saying that nothing had been sent. 218's rows use other field names than the grader expects. goh is not tuned to these rules.
+- 152 and 182 were refused for an import and a class, but their code also gives wrong answers in most hidden cases, so they count as the model's failures.
+- No failure is put down to goh alone. Three weak points of goh showed up:
+  - Before finishing, goh asks the model to compare its work with the documents the task names. In 13 of the 14 wrong runs the model was asked, and only
+    twice did it change a file afterwards.
+  - `checked` does not mean correct: of 29 runs with that outcome, 11 passed. It says that a command ran without an error.
+  - goh refused to write a scratch file outside the project 14 times, in 12 of the 28 runs. Each refusal costs a request.
+- 2 of 16 summaries still said that contents were missing, against 8 of 11 in the run before.
+
 ## Running
 
 **PawBench.** `bench/pawbench/run.py` runs [PawBench](https://github.com/agentscope-ai/PawBench) (150 tasks) with goh, using an
