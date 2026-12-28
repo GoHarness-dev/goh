@@ -302,6 +302,21 @@ On the same tasks this is 4.9 points below Qwen3.8-27B (95% about -12 to +2: 17 
 model, temperature, thinking level and goh version all differ, so the gap cannot be assigned to any one of them. One run reached the
 request limit and none the time limit. This is the baseline for later Qwen 4 runs.
 
+**The same 56 tasks again with three goh fixes** (28 December 2026, goh `25d882f`, same model and settings): a summary once results
+that masking cleared are read again, summaries written from the original results when they fit, and tests counted when a program writes
+its result after them.
+
+| | Tasks | Score | Passed | Tokens per task, in / out | Cost per 100 tasks | Time per task |
+|---|---|---|---|---|---|---|
+| Logs read | 28 | 66.7% | 13 | 217,513 / 15,203 | $1.26 | 229 s |
+| Scored only | 28 | 57.0% | 11 | 153,922 / 10,244 | $0.86 | 152 s |
+| All | 56 of 274 | 61.8% | 24 | 185,718 / 12,724 | $1.06 | 190 s |
+
+The paired difference is +1.4 points (95% about -7 to +10: 9 better, 15 worse, 32 equal), so the fixes are not shown to change the
+score. Read tasks: +5.9; scored-only tasks: -2.9. Runs goh reports as `checked` rose from 18 to 29, and no run reached the request limit (one before). One attempt per task.
+In both runs 005 lacked the Git history its request names, because the benchmark prepares it only with its experimental environments on.
+`run.py` now runs that preparation; 005 scored 0.8 in both runs, and 1.0 in one run with the history.
+
 ## Running
 
 **PawBench.** `bench/pawbench/run.py` runs [PawBench](https://github.com/agentscope-ai/PawBench) (150 tasks) with goh, using an
