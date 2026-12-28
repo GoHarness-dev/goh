@@ -4,9 +4,25 @@ GoHarness releases, newest first. Dates are commit dates.
 Each entry lists user-visible changes; evidence for each is in
 [VERIFICATION.md](docs/development/VERIFICATION.md).
 
-## Unreleased
+## 1.2.0 — 2026-12-28
 
-**Findings of the logged benchmark run** (no score measured yet)
+goh is more honest about what it tested, gets further with small local models, and sets up Ollama for you.
+
+- **Ollama:** goh offers to start it when it is off, and to download a model when it has none.
+- **Honest results:** `verified` now means that your own check passed. A check the model chose is `checked`, with what it showed.
+- **Small models:** runs no longer end early because of a cut-off reply, an empty reply or a bad summary.
+- **Terminal:** a run ends with a summary of its files, what was checked and what is missing. Mouse selection copies text.
+
+On Harness-Bench, goh with a community build of Qwen4-27B scored 61.8 of 100 on 56 of the 274 tasks and passed 24
+([results and limits](docs/BENCHMARKS.md)). The last changes to Ollama, temporary files and the wording of `checked` came after that run.
+
+**Check these when you upgrade**
+- Scripts that read `outcome`: `verified` is rarer, and `checked` is new.
+- `max_turns` counts every model request, so a low limit is reached sooner.
+- Under Auto, commands that run without asking have no network unless `"sandbox": {"network": true}` is set.
+- An Ollama connection saved by an older goh keeps its 8,192-token window; raise `context_window` to 32768.
+
+**Findings of the logged benchmark runs** ([results](docs/BENCHMARKS.md))
 - **Changed:** `max_turns` counts every model request: summaries and resends too, not only turns. The last one is kept for a closing reply. A service that caps requests no longer cuts a run off before goh expects it. A subagent has its own limit.
 - **Changed:** `outcome` is `verified` only when the check you configured (`verify.command`) passed. A check the model chose gives the new `checked`, and `evidence.summary` says what it showed, such as "2 project tests passed". 21 of 25 runs called `verified` had failed the benchmark's grader.
 - `evidence.summary` says whose check it was: "a script that is not part of the project ran without an error; it has no assertion" for code the model typed into a command, and "(this run changed test files)" beside passing tests. The terminal's run summary lists such a result under `Checked`, no longer under `Proven`. The outcome names and when they apply are unchanged.
