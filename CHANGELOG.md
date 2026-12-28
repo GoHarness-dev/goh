@@ -27,6 +27,7 @@ Each entry lists user-visible changes; evidence for each is in
 - `run_finished` adds `files`, `missing_files`, `requests` and `max_requests`; new events `finishing` and `going_in_circles`.
 
 **Terminal app**
+- Ollama: when it is installed but not running, `/connect`, `/models` and opening a chat that uses it ask and then start it, with a 32,768-token context. When it has no models, goh asks for a name and downloads it, showing progress. Before, `/connect` ended with "lists no chat models for this key".
 - A run that changed files, missed one or ran out of budget ends with a summary: its files, what was proven, what is missing and why it stopped.
 - The status line ("step 12 of 64") and the sidebar show the request budget, and the time left with `max_run_seconds`.
 - Compactions, subagents, checks and other run events are sentences instead of raw JSON. A run going in circles says so while you can still steer it.

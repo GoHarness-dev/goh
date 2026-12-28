@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -14,6 +15,8 @@ var ErrCancelled = errors.New("cancelled")
 
 type progressDone struct{ err error }
 
+type progressTick struct{}
+
 // progressScreen shows that a request is running and owns the keyboard
 // while it does: Esc (or Ctrl+C) cancels the request on this screen, and no
 // key typed meanwhile reaches the screen that opens next.
@@ -21,19 +24,30 @@ type progressScreen struct {
 	title, backdrop string
 	cancel          context.CancelFunc
 	run             func() error
+	detail          func() string // read twice a second and shown after the title; may be nil
 	err             error
 	cancelled       bool
 	width, height   int
 }
 
 func (p *progressScreen) Init() tea.Cmd {
-	return func() tea.Msg { return progressDone{p.run()} }
+	run := func() tea.Msg { return progressDone{p.run()} }
+	if p.detail == nil {
+		return run
+	}
+	return tea.Batch(run, progressRefresh())
+}
+
+func progressRefresh() tea.Cmd {
+	return tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg { return progressTick{} })
 }
 
 func (p *progressScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = v.Width, v.Height
+	case progressTick:
+		return p, progressRefresh()
 	case progressDone:
 		p.err = v.err
 		return p, tea.Quit
@@ -57,6 +71,9 @@ func (p *progressScreen) View() tea.View {
 	left := max(0, (width-boxWidth)/2)
 	padding := strings.Repeat(" ", left)
 	status := "  " + p.title + " …"
+	if p.detail != nil {
+		status += " " + Safe(p.detail())
+	}
 	hint := "  Esc cancel"
 	if p.cancelled {
 		status, hint = "  Cancelling …", "  "
@@ -72,9 +89,15 @@ func (p *progressScreen) View() tea.View {
 // WithProgress runs work with a cancellable context while a screen says
 // what is happening. Esc cancels it there; the result is ErrCancelled then.
 func WithProgress(title, backdrop string, work func(context.Context) error) error {
+	return WithProgressDetail(title, backdrop, nil, work)
+}
+
+// WithProgressDetail is WithProgress for long work: detail says how far it
+// is, and is called while work runs.
+func WithProgressDetail(title, backdrop string, detail func() string, work func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	p := &progressScreen{title: title, backdrop: backdrop, cancel: cancel, run: func() error { return work(ctx) }}
+	p := &progressScreen{title: title, backdrop: backdrop, cancel: cancel, detail: detail, run: func() error { return work(ctx) }}
 	if err := runProgram(p); err != nil {
 		return err
 	}

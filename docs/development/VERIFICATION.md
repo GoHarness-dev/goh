@@ -8,6 +8,13 @@ for open gaps see [STATUS.md](STATUS.md).
 Unless an entry says otherwise, local runs are on macOS ARM64 (Apple M5 Pro) with the Go version
 pinned in `go.mod` at the time, and live inference used loopback fixtures.
 
+## Unreleased: Ollama that is off or empty
+
+- `TestStartOllama`, `TestStartOllamaReportsWhyItStopped` and `TestPullModel` use a stand-in program and server.
+- By hand in a terminal (macOS), on a spare port: the real Ollama 0.40.25 was started from `/connect` and refused an unknown
+  model name. With a stand-in: start, download, chat, start again when goh opens, and declining. No real model was
+  downloaded. Windows and Linux were not tried; Windows was only vetted.
+
 ## Unreleased: fixes from the second Qwen 4 batch
 
 No benchmark round or live inference for these. The logs of the 28 readable tasks were read; nothing from them is in the tests.

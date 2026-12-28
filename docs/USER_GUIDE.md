@@ -41,9 +41,11 @@ pressing Enter in chat reopens it, keeping any message you typed as a draft. Lat
 - **Anthropic, OpenAI, OpenRouter, Google Gemini, Groq** — opens the provider's API key page.
   Paste the key and press Ctrl+S. The key is checked with the provider before anything is saved,
   then the models it can use are listed. Context windows are taken from the provider when reported.
-- **Ollama (local)** — lists models from a local Ollama server; no key needed. goh assumes a
-  32,768-token context window. Ollama may give a model less on a computer with little memory: start it
-  with `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. Ollama connections saved by an older goh have
+- **Ollama (local)** — lists models from a local Ollama server; no key needed. When Ollama is
+  installed but not running, goh asks and then starts it, also when a chat that uses it opens; it stays
+  on after goh closes. When it has no models, goh asks for a name from ollama.com and downloads it. goh
+  assumes a 32,768-token context window and starts Ollama with that. An Ollama you start yourself may
+  give a model less: use `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. Ollama connections saved by an older goh have
   8,192, which is too small for any message; raise `context_window` to 32768.
 - **Custom provider** — name, URL, protocol (`chat_completions`, `openai_responses` or
   `anthropic_messages`), key, model, context window and an optional key environment variable.

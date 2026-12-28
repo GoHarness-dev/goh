@@ -208,7 +208,16 @@ func chatFirst(args []string) error {
 	var actionErr error
 	info := ""        // non-error notice for the next chat screen
 	welcomed := false // the first-run provider picker was offered
+	// A chat whose route or profile was named may not use the saved provider.
+	askOllama := !chatScopedRoute(args) && !flagGiven(args, "profile") && os.Getenv("HARNESS_PROFILE") == ""
 	for {
+		if askOllama && actionErr == nil {
+			declined, err := startOllamaForChat()
+			if errors.Is(err, tui.ErrHostEnded) {
+				return nil
+			}
+			askOllama, actionErr = !declined, err
+		}
 		command := append([]string(nil), args...)
 		if project != "" {
 			command = append(command, "--project", project)

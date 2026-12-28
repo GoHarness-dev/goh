@@ -116,7 +116,7 @@ var checkRoute = func(ctx context.Context, route core.Config, key string, p core
 	if err != nil && p.ID != "" && !p.NeedsKey() {
 		if platform.ConnectionRefused(err) {
 			// Nothing is listening: the server is simply not running.
-			return nil, fmt.Errorf("%s is not running at %s; start it and try again", name, p.BaseURL)
+			return nil, ollamaOff("Ollama is not running at " + p.BaseURL + "; choose Ollama in /connect and goh can start it")
 		}
 		return nil, fmt.Errorf("%s is not reachable at %s; start it and try again (%v)", name, p.BaseURL, err)
 	}
@@ -128,6 +128,9 @@ var checkRoute = func(ctx context.Context, route core.Config, key string, p core
 		if id, ok := p.ChatModel(m.ID); ok {
 			chat = append(chat, provider.ModelInfo{ID: id, Window: m.Window})
 		}
+	}
+	if len(chat) == 0 && p.ID == "ollama" {
+		return nil, ollamaEmpty("Ollama is running but has no models yet; choose Ollama in /connect to download one")
 	}
 	if len(chat) == 0 {
 		return nil, fmt.Errorf("%s answered but lists no chat models for this key", name)
@@ -500,9 +503,17 @@ func connectPreset(id, backdrop string) (string, string, error) {
 		}
 	}
 	route := p.Apply(core.Defaults())
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	key, models, ok, err := askKey(ctx, "Connect "+p.Name, route, p, true)
+	var key string
+	var models []provider.ModelInfo
+	err = withOllama(backdrop, func() (err error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		key, models, ok, err = askKey(ctx, "Connect "+p.Name, route, p, true)
+		return err
+	})
+	if errors.Is(err, tui.ErrCancelled) {
+		return "", "", nil
+	}
 	if err != nil || !ok {
 		return "", "", err
 	}
@@ -832,12 +843,14 @@ func modelChoices(e core.ProviderEntry, cfg core.Config, backdrop string) (optio
 	}
 	// The request runs behind a screen that says so and owns the keys: Esc
 	// cancels it there, and nothing typed meanwhile reaches the next picker.
-	err = tui.WithProgress("Loading "+e.Name+" models", backdrop, func(parent context.Context) error {
-		ctx, cancel := context.WithTimeout(parent, 30*time.Second)
-		defer cancel()
-		var e2 error
-		options, windows, e2 = listModelChoices(ctx, e, cfg)
-		return e2
+	err = withOllama(backdrop, func() error {
+		return tui.WithProgress("Loading "+e.Name+" models", backdrop, func(parent context.Context) error {
+			ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+			defer cancel()
+			var e2 error
+			options, windows, e2 = listModelChoices(ctx, e, cfg)
+			return e2
+		})
 	})
 	if err == nil {
 		storeModelList(key, options, windows)
