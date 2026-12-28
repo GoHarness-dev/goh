@@ -114,7 +114,9 @@ func TestReadFileCountsLinesLikeAnEditor(t *testing.T) {
 	if r := readLines(t, e, `{"path":"newline.txt","start_line":2}`); r.Content != "b\n" || r.End != 2 {
 		t.Errorf("last line: %+v", r)
 	}
-	if r := e.Execute(context.Background(), "read_file", json.RawMessage(`{"path":"newline.txt","start_line":3}`)); !r.Error {
-		t.Error("a line past the end was read")
+	// Past the end: the length and the last lines, not only a refusal.
+	raw := e.Execute(context.Background(), "read_file", json.RawMessage(`{"path":"newline.txt","start_line":3}`))
+	if raw.Error || !strings.Contains(raw.Content, "past the end: the file has 2 lines") || !strings.Contains(raw.Content, `"content":"a\nb\n"`) {
+		t.Errorf("past the end: %+v", raw)
 	}
 }

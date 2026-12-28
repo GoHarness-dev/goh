@@ -20,6 +20,7 @@ type activity struct {
 	since  time.Time // when this phase started
 	start  time.Time // when the run started
 	steps  int       // model requests in this run
+	limit  int       // the most it may make; 0 when unknown (an older server)
 	tools  int       // tools started in this run
 }
 
@@ -35,7 +36,13 @@ func (a *activity) track(e core.Event) {
 	case "run_started":
 		*a = activity{start: now}
 	case "assistant_started":
-		a.steps++
+		b, _ := json.Marshal(e.Data)
+		var d struct {
+			Requests int `json:"requests"`
+			Max      int `json:"max_requests"`
+		}
+		json.Unmarshal(b, &d)
+		a.steps, a.limit = max(a.steps+1, d.Requests), d.Max // resends and summaries count, too
 		a.tool, a.target, a.chars = "", "", 0
 		a.phase, a.since = "waiting", now
 	case "reasoning_updated":
@@ -114,12 +121,15 @@ func (a *activity) label(model string) string {
 	return "Working"
 }
 
-// counts is "step 3 · 5 tools" once a run has done more than one thing.
+// counts is "step 3 of 64 · 5 tools" once a run has done more than one thing.
 func (a *activity) counts() string {
 	if a.steps <= 1 && a.tools == 0 {
 		return ""
 	}
 	s := fmt.Sprintf("step %d", a.steps)
+	if a.limit > 0 {
+		s += fmt.Sprintf(" of %d", a.limit)
+	}
 	switch a.tools {
 	case 0:
 	case 1:

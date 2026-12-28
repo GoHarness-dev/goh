@@ -52,7 +52,7 @@ type Client struct {
 }
 
 // ErrPrivateAddress reports a refused connection to a non-public address.
-var ErrPrivateAddress = errors.New("webfetch refuses loopback, private-network and link-local addresses (cloud metadata, local services); set \"webfetch_allow_private\": true to allow them")
+var ErrPrivateAddress = errors.New("webfetch refuses loopback, private-network and link-local addresses (cloud metadata, local services); set \"webfetch_allow_private\": true to allow them. For a server running on this machine, use curl in the shell")
 
 // New returns a client that only connects to public addresses.
 func New() *Client { return newClient(false) }

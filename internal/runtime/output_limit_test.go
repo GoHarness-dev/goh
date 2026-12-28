@@ -49,3 +49,20 @@ func TestReplyOverTheOutputLimitIsRetriedInSmallerSteps(t *testing.T) {
 		})
 	}
 }
+
+// The text of a cut-off reply was paid for and shown: it is kept.
+func TestCutOffReplyKeepsItsText(t *testing.T) {
+	a, _ := testAgent(t)
+	n, sawText := 0, false
+	a.Provider = modelFunc(func(_ context.Context, h []core.Message, _ []core.Tool, delta func(string)) (core.Reply, error) {
+		if n++; n == 1 {
+			delta("The cause is the cache key.")
+			return core.Reply{}, &provider.FinishError{Reason: "length"}
+		}
+		sawText = h[len(h)-2].Role == "assistant" && h[len(h)-2].Content == "The cause is the cache key." && h[len(h)-1].Content == outputLimitKeptPrompt
+		return answer(), nil
+	})
+	if status, err := a.Run(context.Background(), "why?"); status != "completed" || !sawText {
+		t.Fatal(status, err, sawText)
+	}
+}

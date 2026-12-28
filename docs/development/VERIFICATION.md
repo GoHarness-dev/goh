@@ -8,6 +8,84 @@ for open gaps see [STATUS.md](STATUS.md).
 Unless an entry says otherwise, local runs are on macOS ARM64 (Apple M5 Pro) with the Go version
 pinned in `go.mod` at the time, and live inference used loopback fixtures.
 
+## Unreleased: Ollama that is off or empty
+
+- `TestStartOllama`, `TestStartOllamaReportsWhyItStopped` and `TestPullModel` use a stand-in program and server.
+- By hand in a terminal (macOS), on a spare port: the real Ollama 0.40.25 was started from `/connect` and refused an unknown
+  model name. With a stand-in: start, download, chat, start again when goh opens, and declining. No real model was
+  downloaded. Windows and Linux were not tried; Windows was only vetted.
+
+## Unreleased: fixes from the second Qwen 4 batch
+
+No benchmark round or live inference for these. The logs of the 28 readable tasks were read; nothing from them is in the tests.
+
+- **Temporary paths.** `TestTemporaryPathGoesToScratch` failed before the change. It also holds the limits: no write to the
+  temporary folder itself, existing files, links and `..` refused, project files under `/tmp` stay project files.
+  `TestScratchFileAccess` checks that such a write needs the same access level. Of the 14 refused writes in the logs 11 named
+  `/tmp`; the 3 under `/runtime` are still refused, with the scratch folder named in the message.
+- **Whose check it was.** `TestEvidenceSaysWhoseCheckItWas` and the `Checked` row in `TestRunCard`. Replayed on the 17
+  logged `checked` results: 8 of the 12 of kind `run` were only the model's own script. The five test results name the
+  project's own tests, and all five were wrong, so the wording says what ran, not whether the work is right. Whether a
+  script asserts something is read from its text, so a file it runs is not judged.
+- **Not changed: the comparison with named documents.** 10 of the 13 wrong runs that were asked had already run assertions of their own,
+  six of them 10 to 47, and stayed wrong. Asking for more cases has no support in these logs.
+
+## Unreleased: fixes from the first Qwen 4 batch
+
+No benchmark round or live inference for these. The logs of the 28 readable tasks were read; nothing from them is in the tests.
+
+- **Summaries from the original results.** `TestSummaryReadsOriginalResults` failed before the change. In 9 of 12 logged
+  summaries the original text fitted by the provider's token counts with 10% to spare; goh's own estimate, 15% on the high
+  side, accepts about 7. A request refused with status 413 is sent again with the receipts.
+- **As many original results as fit.** `TestSummaryUsesItsRoomForOriginalResults`: newest first, long arguments cut in the
+  middle, results masked earlier restored from the journal (not for a path `file_rules` deny now); these three cases failed
+  before the change. A calculation outside goh on the 7 logged summary requests with receipts, at goh's estimate: 72 of 119
+  receipts would be results again. Not shown: that the summaries are better, or any effect on a score.
+- **A summary when cleared results are read again.** `TestRepeatedReadsOfMaskedResultsGetASummary`: the four cases that ask
+  for a summary failed before the change; one look back, other files, files edited since and too few requests keep plain
+  masking, and so does a failed summary. Replayed on the 29 logged compactions, the rule holds in 13, all in the three runs
+  with repeated masking. Not shown: that such a run then finishes.
+- **Tests before the program that writes the result.** `TestTestsThenOutputFiles`, `TestCheckStatusAttributable`,
+  `TestInterpreterFlagsBeforeTestRunner` and `TestRedirectedTestRunIsATest` (`2>&1` was read as a background job) failed before the change. Still not counted: a failure hidden by a pipe, `;` or
+  `||`; tests before a changed source, removed file, file that existed at the start, or file an edit tool wrote; files
+  the test run writes itself. Known limit: a new data file that a program writes after the tests is taken as output, even
+  if the project would read it as input.
+
+## Unreleased: fixes from the 27B logs
+
+No live inference and no benchmark round for any of these: whether they raise a score is unknown.
+Full `go test ./...` and `go vet ./...` pass, race on `internal/tools` and `internal/snapshots` too (28 Dec 2026, macOS ARM64).
+
+- **Summaries that are tool calls.** `summary_test.go`; the tests of the request, the refused replies and `/compact` failed
+  before the change. The check was also run on the 11 logged summary replies of the two runs: it refuses the 5 that are
+  tool calls and keeps the other 6. Not shown: that the new request makes the model summarize more often.
+- **File tools in the scratch folder.** `scratch_files_test.go` in `internal/tools` and `internal/runtime`: the script is where
+  commands look for it; symlinks, `..`, Git metadata and denied names are refused there too; other tools stay in the project;
+  no checkpoint, no changed file, an earlier check stays valid; below the edits level it asks. Failed before the change,
+  except the refusals that already held.
+- **Missing folders.** `new_folder_test.go`, `TestSnapshotOfFileInNewFolder`, `TestNewFolderFileHasCheckpoint`: failed before the
+  change. `TestNewFoldersKeepTheBoundary` holds before and after: links, `..`, a file as a folder, Git metadata and denied
+  names create nothing. A snapshot test that refused a path with a missing folder was changed on purpose.
+  `TestUnexpandedPathMakesNoFolder` (`$TMPDIR/a`, `~/a` refused; `$id/a` and existing folders work) failed before its fix.
+- **Cheaper comparison with documents.** `TestFinishingComparesWithNamedDocuments` now also fails when the request asks for a
+  script or has no bound; it did before the change. This tests the wording only: the time it saves, and whether it still
+  finds the two real mistakes it found before, needs a benchmark round.
+
+## Unreleased: compare with the documents a request names
+
+`TestFinishingComparesWithNamedDocuments` failed before the change and passes after it. Full `go test ./...` and `go vet ./...`
+pass (27 Dec 2026, macOS ARM64). Run on the requests and files of 28 logged runs, it names a document in 22. No live
+inference and no benchmark round: whether it raises a score is unknown.
+
+## Unreleased: findings of the logged run
+
+`request_limit_test.go`, `request_files_test.go`, `run_result_test.go`, `memory_test.go`, `shell_env_test.go` and
+`TestCutOffReplyKeepsItsText`. Full `go test ./...`, race on `internal/runtime`, `tools`, `platform`, `provider` and `tui`, vet for
+macOS, Linux and Windows, acceptance and all eight PTY suites pass (27 Dec 2026, macOS ARM64).
+The terminal app was driven in a pseudo-terminal with the scripted model at 80, 100 and 130 columns. No live
+inference, and no benchmark round: whether the finishing phase, the circle notes or the kept files raise a score is
+unknown. The memory limit was not run on Linux or in a container.
+
 ## Unreleased: cut-off replies, unreadable data files, stuck calls
 
 `TestDataProblem`, `TestDataProblemsSince`, `TestBrokenDataFilesAreReported`, `TestWriteFileNotesNeedlessRewrites`,

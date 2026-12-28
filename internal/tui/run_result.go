@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/Sanidhya14321/goh/internal/core"
 	"github.com/Sanidhya14321/goh/internal/session"
@@ -42,6 +43,11 @@ type runResult struct {
 	ExitCode  *int
 	Source    string
 	Kind      string
+	Summary   string // what the check showed, in words
+
+	Created, Modified, Deleted []string // the run's files, whatever changed them
+	Missing                    []string // files the request names that do not exist
+	Requests, MaxRequests      int
 }
 
 func parseRunResult(e core.Event) runResult {
@@ -50,20 +56,30 @@ func parseRunResult(e core.Event) runResult {
 		Status    string `json:"status"`
 		Outcome   string `json:"outcome"`
 		Operation string `json:"operation"`
-		Detail    struct {
+		Requests  int    `json:"requests"`
+		Max       int    `json:"max_requests"`
+		Files     struct {
+			Created  []string `json:"created"`
+			Modified []string `json:"modified"`
+			Deleted  []string `json:"deleted"`
+		} `json:"files"`
+		Missing []string `json:"missing_files"`
+		Detail  struct {
 			ChangeTracking string `json:"change_tracking"`
 			Evidence       *struct {
 				Source   string `json:"source"`
 				Command  string `json:"command"`
 				ExitCode *int   `json:"exit_code"`
 				Kind     string `json:"kind"`
+				Summary  string `json:"summary"`
 			} `json:"evidence"`
 		} `json:"verification_detail"`
 	}
 	json.Unmarshal(b, &d)
-	r := runResult{RunID: e.RunID, Status: d.Status, Outcome: d.Outcome, Operation: d.Operation, Tracking: d.Detail.ChangeTracking}
+	r := runResult{RunID: e.RunID, Status: d.Status, Outcome: d.Outcome, Operation: d.Operation, Tracking: d.Detail.ChangeTracking,
+		Created: d.Files.Created, Modified: d.Files.Modified, Deleted: d.Files.Deleted, Missing: d.Missing, Requests: d.Requests, MaxRequests: d.Max}
 	if ev := d.Detail.Evidence; ev != nil {
-		r.Command, r.ExitCode, r.Source, r.Kind = ev.Command, ev.ExitCode, ev.Source, ev.Kind
+		r.Command, r.ExitCode, r.Source, r.Kind, r.Summary = ev.Command, ev.ExitCode, ev.Source, ev.Kind, ev.Summary
 	}
 	return r
 }
@@ -78,6 +94,9 @@ func (r *runResult) failedVerification() bool {
 func (r *runResult) label() string {
 	if r == nil {
 		return ""
+	}
+	if r.Status == "budget_exhausted" {
+		return "stopped: out of budget"
 	}
 	if r.Status != "completed" {
 		return r.Status
@@ -97,6 +116,11 @@ func (r *runResult) label() string {
 			return "completed · verified by your check"
 		}
 		return "completed · verified"
+	case "checked":
+		if r.Summary == "" {
+			return "completed · checked by the model"
+		}
+		return "completed · checked: " + Safe(r.Summary)
 	case "unverified":
 		if r.Tracking == "unknown" {
 			return "completed · unverified (changes could not be tracked)"
@@ -112,6 +136,59 @@ func (r *runResult) label() string {
 		return "completed"
 	}
 	return "completed"
+}
+
+// card sums a run up where the reader looks when it ends: its files, what
+// was proven, what is missing and why it stopped. A run that changed nothing
+// and finished needs none.
+func (r *runResult) card() string {
+	changed := len(r.Created)+len(r.Modified)+len(r.Deleted) > 0
+	if !changed && len(r.Missing) == 0 && r.Status != "budget_exhausted" {
+		return ""
+	}
+	var b strings.Builder
+	row := func(head, text string) {
+		b.WriteString(verbatimMark + fmt.Sprintf("%-9s", head) + Safe(oneLine(text, 400)) + "\n")
+	}
+	b.WriteString(verbatimMark + "── Run summary ──\n")
+	if r.Status == "budget_exhausted" {
+		why := "the time or token limit was reached"
+		if r.MaxRequests > 0 && r.Requests >= r.MaxRequests {
+			why = fmt.Sprintf("all %d model requests were used", r.MaxRequests)
+		}
+		row("Stopped", why+"; send a message to go on")
+	}
+	for _, group := range []struct {
+		head  string
+		paths []string
+	}{{"Created", r.Created}, {"Changed", r.Modified}, {"Deleted", r.Deleted}} {
+		const show = 4
+		switch n := len(group.paths); {
+		case n > show:
+			b.WriteString(summaryMark + fmt.Sprintf("%-9s", group.head) + Safe(oneLine(strings.Join(group.paths[:show], ", "), 400)) + fmt.Sprintf(" and %d more · /details lists them\n", n-show))
+			b.WriteString(detailMark + fmt.Sprintf("%-9s", group.head) + Safe(oneLine(strings.Join(group.paths, ", "), 8000)) + "\n")
+		case n > 0:
+			row(group.head, strings.Join(group.paths, ", "))
+		}
+	}
+	if changed {
+		head, proven := "Proven", "nothing: no check passed after the last change"
+		switch {
+		case r.failedVerification():
+			proven = "nothing: your check still fails"
+		case r.Outcome == "verified":
+			proven = "your check passed (" + oneLine(r.Command, 60) + ")"
+		case r.Outcome == "checked":
+			head, proven = "Checked", r.Summary+" ("+oneLine(r.Command, 60)+")"
+		case r.Kind == "build":
+			proven = "it builds; nothing tested it"
+		}
+		row(head, proven)
+	}
+	if len(r.Missing) > 0 {
+		row("Missing", strings.Join(r.Missing, ", ")+" (named in your request)")
+	}
+	return b.String()
 }
 
 // failureLine is the transcript line kept after a failed configured check.
@@ -134,6 +211,7 @@ func (m *model) restoreLastRun() {
 	if r := lastRunFromRecords([]session.Record{record}); r != nil && r.Outcome != "" {
 		m.lastRun = r
 		m.status = "Last run: " + r.label()
+		m.log += r.card()
 		if r.failedVerification() {
 			m.log += r.failureLine()
 		}

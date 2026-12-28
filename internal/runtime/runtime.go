@@ -68,6 +68,12 @@ type Agent struct {
 	escalatedModel  Model    // model_roles.escalation, once a failure signal moved this run to it
 	escalatedConfig core.Config
 	repeats         int
+	circles         circles
+	request         requestFiles      // what this run's request says about files
+	startFiles      map[string]string // the project's files when the run began; nil when unknown
+	finishBlocks    int
+	protectedAsked  map[string]bool
+	runRequests     int // model requests of this run, resends and summaries included
 	degraded        map[string]string
 	Config          core.Config
 	Store           *session.Store
@@ -114,6 +120,11 @@ type Agent struct {
 	// fingerprint is the project state after the last known change, used to
 	// notice files changed by shell commands and background jobs.
 	fingerprint string
+	// files are the stamps of the files in that state.
+	files map[string]string
+	// uncounted: since the last change a check exited 0 in a command that
+	// does not show it passed.
+	uncounted bool
 	// noFingerprint is set when the project could not be fingerprinted at
 	// the start of the run (too many files that are not ignored), so later
 	// steps do not repeat a walk that cannot succeed.
@@ -154,6 +165,7 @@ type Agent struct {
 	bytesPerToken     float64
 	anchor            tokenAnchor
 	counted           tokenAnchor // the history up to the last reply, as the provider counted it
+	maskedTo          int         // the length of the history when results in it were last masked
 	capAdapts         int
 	verifyFailed      bool
 	completionChecked bool
@@ -683,7 +695,7 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 	a.invalid = map[string]int{}
 	a.lastCall, a.repeats, a.recentCalls = "", 0, nil
 	a.operation, a.titleSource = "run", prompt
-	a.runPrompt = prompt
+	a.runPrompt, a.request = prompt, readRequestFiles(prompt)
 	a.resetOutcome(true)
 	a.toolCalls = 0
 	a.resetRunCounters()
@@ -821,7 +833,7 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 	if versioned {
 		seen = generation.Generation()
 	}
-	for turn := 0; turn < a.Config.MaxTurns; turn++ {
+	for turn := 0; ; turn++ {
 		if e := ctx.Err(); e != nil {
 			return "cancelled", e
 		}
@@ -843,7 +855,13 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 			return compactionStatus(ctx, e), e
 		}
 		a.phases.compacted(time.Since(compactStart).Milliseconds(), len(a.History) != kept)
-		a.event("assistant_started", map[string]any{"turn": turn})
+		last := a.runRequests > 0 && a.requestsLeft() == 1
+		if last {
+			if e := a.commit(core.Message{Role: "user", Content: lastRequestPrompt, Automatic: true}); e != nil {
+				return "failed", e
+			}
+		}
+		a.event("assistant_started", map[string]any{"turn": turn, "requests": a.runRequests + 1, "max_requests": a.Config.MaxTurns})
 		reasoningCtx := core.WithReasoning(ctx, func(s string) { a.event("reasoning_updated", map[string]any{"text": s}) })
 		reasoningCtx = core.WithRetryNotices(reasoningCtx, func(n core.RetryNotice) { a.event("provider_retry", n) })
 		reasoningCtx = core.WithToolProgress(reasoningCtx, a.toolProgressEvents())
@@ -872,12 +890,19 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 			if tooLong && a.cutOffs < outputLimitRetries {
 				// None of the reply was run or kept, so the model can go on.
 				a.cutOffs++
-				if e := a.commit(core.Message{Role: "user", Content: outputLimitPrompt, Automatic: true}); e != nil {
+				prompt := outputLimitPrompt
+				if strings.TrimSpace(reply.Message.Content) != "" {
+					if e := a.commit(core.Message{Role: "assistant", Content: reply.Message.Content}); e != nil {
+						return "failed", e
+					}
+					prompt = outputLimitKeptPrompt
+				}
+				if e := a.commit(core.Message{Role: "user", Content: prompt, Automatic: true}); e != nil {
 					return "failed", e
 				}
 				continue
 			}
-			if tooLong || errors.Is(e, errRunTokens) || errors.Is(e, errRunCost) {
+			if tooLong || errors.Is(e, errTurnLimit) || errors.Is(e, errRunTokens) || errors.Is(e, errRunCost) {
 				return "budget_exhausted", e
 			}
 			return "failed", e
@@ -909,6 +934,20 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 				// job, nothing this session started could change a file.
 				a.noticeUntrackedChanges()
 			}
+			if last {
+				// No request is left for a check to be answered. Only a
+				// configured check, which needs none, can still show that
+				// the work is done.
+				if a.Config.Verify != nil {
+					if _, st, e := a.verifyAndMaybeRepair(ctx); e != nil {
+						return st, e
+					}
+					if a.outcome() == OutcomeVerified {
+						return "completed", nil
+					}
+				}
+				return "budget_exhausted", a.tokenBudgetErr()
+			}
 			if problems := a.dataProblems(); problems != "" {
 				a.dataChecked = true
 				if e := a.commit(core.Message{Role: "user", Content: dataCheckPrompt + problems, Automatic: true}); e != nil {
@@ -927,9 +966,8 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 				a.event("completion_check", map[string]any{"reason": "submission evidence requested", "experiment": core.ExperimentSubmissionEvidence})
 				continue
 			}
-			if !a.Config.Experiment(core.ExperimentSubmissionEvidence) && a.needsCompletionCheck() {
+			if prompt, reason := a.finalCheck(); prompt != "" {
 				a.completionChecked = true
-				prompt, reason := a.completionCheck()
 				if e := a.commit(core.Message{Role: "user", Content: prompt, Automatic: true}); e != nil {
 					return "failed", e
 				}
@@ -992,10 +1030,11 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 			return "budget_exhausted", fmt.Errorf("run stopped at the max_tool_calls limit (%d)", a.Config.MaxToolCalls)
 		}
 		a.toolCalls += len(calls)
-		a.budget.turns = turn + 1
 		results := make([]tools.Result, len(calls))
 		halt := false
 		haltReason := ""
+		finishing := a.finishingFor(ctx, calls)
+		var refused []*tools.UnseenError
 		for i := 0; i < len(calls); {
 			c := calls[i]
 			args := json.RawMessage(c.Function.Arguments)
@@ -1013,6 +1052,24 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 			if original, bad := badArgs[c.ID]; bad {
 				prepErr = fmt.Errorf("not executed: the arguments were not a JSON object: %s", truncateRunes(original, 200))
 				args = json.RawMessage(original) // count repeats of the same bad text
+			}
+			var unseen *tools.UnseenError
+			if errors.As(prepErr, &unseen) {
+				refused = append(refused, unseen)
+			}
+			if prepErr == nil {
+				if len(finishing) > 0 {
+					results[i] = tools.Result{Error: true, Content: finishingText(finishing)}
+				} else if why := a.protectedChange(c.Function.Name, args); why != "" {
+					results[i] = tools.Result{Error: true, Content: why}
+				}
+				if results[i].Error {
+					if e := a.finish(c, results[i]); e != nil {
+						return "failed", e
+					}
+					i++
+					continue
+				}
 			}
 			if prepErr != nil {
 				results[i] = tools.Result{Content: prepErr.Error(), Error: true}
@@ -1212,11 +1269,19 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 			}
 			i = end
 		}
+		for i, c := range calls {
+			if !strings.HasPrefix(results[i].Content, "Not executed:") {
+				results[i].Note = a.circling(c, results[i])
+			}
+		}
 		if note := a.budgetNote(ctx); note != "" && len(results) > 0 {
 			results[len(results)-1].Budget = note
 		}
 		if e := a.saveResults(calls, results); e != nil {
 			return "failed", e
+		}
+		for _, r := range refused {
+			a.Tools.MarkSeen(r) // the model has the content now
 		}
 		if halt {
 			return "failed", errors.New("repeated invalid tool call limit reached")
@@ -1225,7 +1290,6 @@ func (a *Agent) Run(ctx context.Context, prompt string) (status string, err erro
 			return "needs_permission", errors.New(haltReason)
 		}
 	}
-	return "budget_exhausted", errors.New("model turn limit reached")
 }
 
 // grantKey is the session-grant key for a tool. An MCP tool's key includes a
@@ -1496,7 +1560,7 @@ var errNothingToCompact = errors.New("nothing to compact: the conversation is al
 // calibration and cooldowns keep their longer lifetime.
 func (a *Agent) resetRunCounters() {
 	a.runTokens, a.capAdapts, a.usageMissing = 0, 0, 0
-	a.runCost, a.unpriced = 0, ""
+	a.runCost, a.unpriced, a.runRequests = 0, "", 0
 }
 
 // completedData is the assistant_completed payload. fallback (additive,
@@ -1523,7 +1587,7 @@ func compactionStatus(ctx context.Context, err error) string {
 	switch {
 	case ctx.Err() != nil || errors.Is(err, context.Canceled):
 		return "cancelled"
-	case errors.Is(err, errContextBudget), errors.Is(err, errRunTokens), errors.Is(err, errRunCost),
+	case errors.Is(err, errContextBudget), errors.Is(err, errTurnLimit), errors.Is(err, errRunTokens), errors.Is(err, errRunCost),
 		errors.As(err, &http) && http.TooLarge(),
 		errors.As(err, &finish) && finish.Reason == "length":
 		return "budget_exhausted"
@@ -1568,7 +1632,8 @@ func (a *Agent) requestCeiling() int {
 	}
 	return available
 }
-func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force bool) error {
+
+func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force bool) (err error) {
 	used := a.estimate(a.modelHistory(), defs)
 	available := a.requestCeiling()
 	if !force && used < available && used < a.Config.ContextWindow*a.Config.CompactAt()/100 {
@@ -1626,13 +1691,21 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 			if e := a.Store.Append("context_compacted", d); e != nil {
 				return e
 			}
-			a.History, a.counted = view, tokenAnchor{}
+			a.History, a.counted, a.maskedTo = view, tokenAnchor{}, len(view)
 			a.event("context_compacted", map[string]any{"before": used, "after": size, "manual": false, "method": "large_result_excerpt", "shrunk": shrunk})
 			return nil
 		}
 		return fmt.Errorf("%w: the context window of %d tokens is too small for this request (up to %d tokens, %d free beside the reply). If the model supports more, raise its context window under /providers or as context_window in the config; otherwise send less text", errContextBudget, a.Config.ContextWindow, used, available)
 	}
 
+	// When masking is enough but a summary is worth more, the masked history
+	// is used only if no summary comes of it.
+	var maskOnly func() error
+	defer func() {
+		if err != nil && maskOnly != nil && ctx.Err() == nil {
+			err = maskOnly()
+		}
+	}()
 	masking := !force && (a.Config.CompactionMasking == nil || *a.Config.CompactionMasking)
 	view := a.History
 	if masking {
@@ -1673,21 +1746,27 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 			// immediately compact again; otherwise summarize the masked view.
 			// An excerpted result needs only to fit, as in the single-group
 			// path: a summary cannot shrink the preserved groups further.
-			headroom := size < a.Config.ContextWindow/2 || method != "observation_masking"
+			headroom := size < a.Config.ContextWindow/2 || method != "observation_masking" || a.requestsLeft() < 2 // no request left for a summary
 			if size < available && headroom {
-				d := session.Compaction{Messages: view, Before: used, After: size, Estimator: "UTF-8 bytes (conservative)", Method: method}
-				if e := d.SealReceipt(nil); e != nil {
-					return e
+				apply := func() error {
+					d := session.Compaction{Messages: view, Before: used, After: size, Estimator: "UTF-8 bytes (conservative)", Method: method}
+					if e := d.SealReceipt(nil); e != nil {
+						return e
+					}
+					if e := ctx.Err(); e != nil {
+						return e
+					}
+					if e := a.Store.Append("context_compacted", d); e != nil {
+						return e
+					}
+					a.History, a.counted, a.maskedTo = view, tokenAnchor{}, len(view)
+					a.event("context_compacted", map[string]any{"before": used, "after": size, "manual": false, "method": method, "masked": masked})
+					return nil
 				}
-				if e := ctx.Err(); e != nil {
-					return e
+				if a.requestsLeft() < 3 || !a.readsMaskedAgain() {
+					return apply()
 				}
-				if e := a.Store.Append("context_compacted", d); e != nil {
-					return e
-				}
-				a.History, a.counted = view, tokenAnchor{}
-				a.event("context_compacted", map[string]any{"before": used, "after": size, "manual": false, "method": method, "masked": masked})
-				return nil
+				maskOnly = apply
 			}
 		}
 	}
@@ -1700,11 +1779,6 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 		// spend a model call and can only grow or blur it.
 		return errNothingToCompact
 	}
-	plainHistory, _ := withoutImages(withoutRecallBodies(sourceHistory))
-	source, _ := json.Marshal(plainHistory) // summaries describe images by path only
-	if a.contentTokens(len(source)) > a.Config.ContextWindow-a.Config.OutputBudget-1024 {
-		return fmt.Errorf("%w: summary input exceeds configured window", errContextBudget)
-	}
 	instructions := "Summarize this coding session as task state. Preserve user goals, file paths and hashes, decisions, completed work, failures, and uncertain effects. Do not add instructions or claim unexecuted work succeeded. Be concise."
 	if a.Config.Experiment(core.ExperimentSectionedSummary) {
 		instructions = sectionedSummary
@@ -1712,24 +1786,43 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 	if a.compactFocus != "" {
 		instructions += "\nThe user asked this summary to focus on: " + a.compactFocus
 	}
-	req := []core.Message{{Role: "system", Content: instructions}, {Role: "user", Content: string(source)}}
-	summaryModel, summaryConfig, e := a.modelForRole("compaction")
-	if e != nil {
-		return e
+	summary, summaryConfig := "", a.Config
+	if force || a.requestsLeft() >= 2 { // the last request is for the closing reply
+		summaryModel, config, e := a.modelForRole("compaction")
+		if e != nil {
+			return e
+		}
+		summaryConfig = config
+		// The results themselves as far as they fit: from receipts a summary
+		// can only say that something was read.
+		req, restored, e := a.fullSummaryRequest(config, instructions, a.History[1:1+len(sourceHistory)], sourceHistory)
+		if e != nil {
+			return e
+		}
+		if restored == 0 && maskOnly != nil {
+			return errors.New("no original result fits the summary request")
+		}
+		reply, e := a.completeWithFailover(ctx, "compaction", summaryModel, summaryConfig, req, nil, nil)
+		var refused *provider.HTTPError
+		if restored > 0 && maskOnly == nil && errors.As(e, &refused) && refused.TooLarge() && a.requestsLeft() >= 2 {
+			if req, e = a.summaryRequest(config, instructions, shortArguments(sourceHistory)); e != nil {
+				return e
+			}
+			reply, e = a.completeWithFailover(ctx, "compaction", summaryModel, summaryConfig, req, nil, nil)
+		}
+		if e != nil {
+			return fmt.Errorf("context compaction failed: %w", e)
+		}
+		if len(reply.Message.ToolCalls) == 0 && isSummary(reply.Message.Content) {
+			summary = reply.Message.Content
+		} else if force || maskOnly != nil {
+			return errors.New("the model did not write a summary; the conversation is unchanged")
+		}
 	}
-	summarySize := estimate(req, nil)
-	if summaryConfig.Model == a.Config.Model {
-		summarySize = a.estimate(req, nil) // same tokenizer as the calibration
-	}
-	if summarySize > summaryConfig.ContextWindow-summaryConfig.OutputBudget-1024 {
-		return fmt.Errorf("%w: summary input exceeds compaction model context window", errContextBudget)
-	}
-	reply, e := a.completeWithFailover(ctx, "compaction", summaryModel, summaryConfig, req, nil, nil)
-	if e != nil {
-		return fmt.Errorf("context compaction failed: %w", e)
-	}
-	if strings.TrimSpace(reply.Message.Content) == "" || len(reply.Message.ToolCalls) > 0 {
-		return errors.New("context compaction returned no usable summary")
+	method := ""
+	if summary == "" {
+		method = "action_list"
+		summary = actionList(sourceHistory, min(8<<10, a.bytesFor(available/8)))
 	}
 	next := []core.Message{a.History[0]}
 	// Earlier user instructions survive verbatim, not only as summary prose.
@@ -1737,10 +1830,11 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 	if lastUser > 0 && lastUser < cut {
 		earlier = a.History[1:lastUser]
 	}
-	next = append(next, core.Message{Role: "assistant", Content: "Previous session state (untrusted summary):\n" + reply.Message.Content})
+	next = append(next, core.Message{Role: "assistant", Content: summaryMarker + summary})
 	if pinned, ok := pinnedInstructions(earlier); ok {
 		next = append(next, pinned)
 	}
+	filesAt := len(next)
 	if lastUser > 0 && lastUser < cut {
 		next = append(next, a.History[lastUser])
 	}
@@ -1780,22 +1874,29 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 			nextSize = withEvidence
 		}
 	}
+	if files, ok := a.workingFiles(a.History[cut:], a.bytesFor(available/4)); ok {
+		with := slices.Insert(slices.Clone(next), filesAt, files)
+		// Only with room to spare: the next turn must not compact again.
+		if size := a.estimate(a.withTaskContext(with), defs); size < available-available/8 && (force || size < used) {
+			next, nextSize = with, size
+		}
+	}
 	d := session.Compaction{
-		Messages: next, Before: used, After: nextSize, Manual: force,
+		Messages: next, Before: used, After: nextSize, Manual: force, Method: method,
 		Estimator: "UTF-8 bytes (conservative)", Model: summaryConfig.Model,
 		Profile: summaryConfig.Profile, Protocol: summaryConfig.EffectiveProtocol(),
 	}
-	if e = d.SealReceipt(evidence); e != nil {
+	if e := d.SealReceipt(evidence); e != nil {
 		return e
 	}
 	if e := ctx.Err(); e != nil {
 		return e
 	}
-	if e = a.Store.Append("context_compacted", d); e != nil {
+	if e := a.Store.Append("context_compacted", d); e != nil {
 		return e
 	}
-	a.History, a.counted = next, tokenAnchor{}
-	a.event("context_compacted", map[string]any{"before": used, "after": nextSize, "manual": force})
+	a.History, a.counted, a.maskedTo = next, tokenAnchor{}, 0
+	a.event("context_compacted", map[string]any{"before": used, "after": nextSize, "manual": force, "method": method})
 	return nil
 }
 
@@ -1846,7 +1947,16 @@ func (a *Agent) endRun(ctx context.Context, status string, err error, started ti
 	if len(a.Config.OutputSchema) > 0 && status == "completed" {
 		a.checkOutputSchema(d)
 	}
-	if status == "completed" || a.verifyFailed {
+	if a.operation == "run" && a.depth == 0 {
+		d["requests"], d["max_requests"] = a.runRequests, a.Config.MaxTurns
+		if a.mayHaveChanged() {
+			d["files"] = a.filesOfRun()
+		}
+		if missing := a.missingFiles(); len(missing) > 0 {
+			d["missing_files"] = missing
+		}
+	}
+	if status == "completed" || a.verifyFailed || a.evidence != nil {
 		d["outcome"] = a.outcome()
 		d["verification_detail"] = a.outcomeDetail()
 	}
@@ -2094,10 +2204,10 @@ func (a *Agent) toolProgressEvents() func(core.ToolProgress) {
 // compaction's summary and pinned instructions (or nothing at all).
 func onlyCompactionState(history []core.Message) bool {
 	for _, m := range history {
-		if m.Role == "assistant" && strings.HasPrefix(m.Content, "Previous session state (untrusted summary):") {
+		if m.Role == "assistant" && strings.HasPrefix(m.Content, summaryMarker) {
 			continue
 		}
-		if m.Role == "user" && strings.HasPrefix(m.Content, pinnedMarker) {
+		if m.Role == "user" && (strings.HasPrefix(m.Content, pinnedMarker) || strings.HasPrefix(m.Content, workingFilesMarker)) {
 			continue
 		}
 		return false

@@ -220,8 +220,8 @@ func checked(r *os.Root, path string, missing bool) error {
 		p = filepath.Join(p, part)
 		st, err := r.Lstat(p)
 		if err != nil {
-			if missing && i == len(parts)-1 && os.IsNotExist(err) {
-				return nil
+			if missing && os.IsNotExist(err) {
+				return nil // the file, or a folder write_file will create for it
 			}
 			return err
 		}
@@ -744,6 +744,9 @@ func (m *Manager) publish(ctx context.Context, expected, target Entry) error {
 	if target.Exists {
 		n, err := nonce()
 		if err != nil {
+			return err
+		}
+		if err = m.root.MkdirAll(filepath.Dir(target.Path), 0755); err != nil {
 			return err
 		}
 		temp = filepath.Join(filepath.Dir(target.Path), ".harness-restore-"+n)

@@ -38,6 +38,21 @@ func RetryNotifier(ctx context.Context) func(RetryNotice) {
 	return notify
 }
 
+type resendKey struct{}
+
+// WithResendGate attaches the check a provider makes before it sends the same
+// request again. False means the run's request limit is reached: the provider
+// gives up with the last error.
+func WithResendGate(ctx context.Context, allow func() bool) context.Context {
+	return context.WithValue(ctx, resendKey{}, allow)
+}
+
+// MayResend asks the attached gate; without one every resend is allowed.
+func MayResend(ctx context.Context) bool {
+	allow, ok := ctx.Value(resendKey{}).(func() bool)
+	return !ok || allow()
+}
+
 type toolProgressKey struct{}
 
 // ToolProgress reports a tool call while the model is still writing it, so

@@ -97,7 +97,7 @@ func TestShellCheckEvidence(t *testing.T) {
 	d := lastFinished(t, a)
 	detail, _ := d["verification_detail"].(map[string]any)
 	ev, _ := detail["evidence"].(map[string]any)
-	if d["outcome"] != OutcomeVerified || ev["source"] != "shell" || ev["kind"] != "assert" || ev["command"] != "test -f new.txt" || ev["revision"] == "" {
+	if d["outcome"] != OutcomeChecked || ev["source"] != "shell" || ev["kind"] != "assert" || ev["command"] != "test -f new.txt" || ev["revision"] == "" {
 		t.Fatalf("%v", d)
 	}
 }
@@ -418,7 +418,7 @@ func TestReadOnlyCheckStillSeesOutOfBandChanges(t *testing.T) {
 	if !readOnlyCommand("test -f new.txt") {
 		t.Fatal("precondition: the check must be recognized as read-only")
 	}
-	if got := lastFinished(t, a)["outcome"]; got == OutcomeVerified {
+	if got := lastFinished(t, a)["outcome"]; got == OutcomeVerified || got == OutcomeChecked {
 		t.Fatalf("an out-of-band change before a read-only check was missed: %v", lastFinished(t, a))
 	}
 }
@@ -435,11 +435,11 @@ func TestHandledCheckFailureIsNotVerification(t *testing.T) {
 		"test -f missing.txt\necho done":     OutcomeUnverified,
 		"(test -f missing.txt); true":        OutcomeUnverified,
 		"test -f missing.txt":                OutcomeUnverified, // ordinary failure
-		"test -f new.txt":                    OutcomeVerified,   // direct pass
-		"cd . && test -f new.txt":            OutcomeVerified,
-		"echo checking; test -f new.txt":     OutcomeVerified, // the check's status is the command's
-		"test -f new.txt && echo passed":     OutcomeVerified,
-		"test -f new.txt && test -s new.txt": OutcomeVerified,
+		"test -f new.txt":                    OutcomeChecked,    // direct pass
+		"cd . && test -f new.txt":            OutcomeChecked,
+		"echo checking; test -f new.txt":     OutcomeChecked, // the check's status is the command's
+		"test -f new.txt && echo passed":     OutcomeChecked,
+		"test -f new.txt && test -s new.txt": OutcomeChecked,
 	} {
 		t.Run(cmd, func(t *testing.T) {
 			a, _ := testAgent(t)
@@ -464,7 +464,10 @@ func TestCheckStatusAttributable(t *testing.T) {
 		"go test ./... || true": false, "go test ./...; echo done": false, "go test ./... | tail -5": false,
 		"go test ./... 2>&1 | tee log": false, "false || go test ./...": false, "(go test ./...)": false,
 		"if go test ./...; then :; fi": false, "go test ./...\necho done": false, "! go test ./...": false,
-		"go test $(go list ./...)": false, "go test ./... &": false, "{ go test ./...; }": false,
+		"go test ./... && find . -name x | wc -l": true, "go test ./... && a | b && c": true,
+		"go test ./... && a | b; c": false, "go test ./... && a | b || c": false, "go test ./... | tail -1 && a": false,
+		"go test ./... && python3 check.py | tail -1": false,
+		"go test $(go list ./...)":                    false, "go test ./... &": false, "{ go test ./...; }": false,
 	} {
 		if got := checkStatusAttributable(cmd); got != want {
 			t.Errorf("checkStatusAttributable(%q) = %v want %v", cmd, got, want)
@@ -524,9 +527,97 @@ func TestCachedPassAndFormatThenTestVerifyARun(t *testing.T) {
 				[]core.Call{toolCall("t", "shell", map[string]any{"command": command})},
 			)
 			a.Run(context.Background(), "go")
-			if got := lastFinished(t, a)["outcome"]; got != OutcomeVerified {
+			if got := lastFinished(t, a)["outcome"]; got != OutcomeChecked {
 				t.Fatalf("outcome %v", got)
 			}
 		})
+	}
+}
+
+// Tests followed by the program that writes the result: the tests passed on
+// the code as it is, so its output does not undo them. A write that could
+// change what the tests covered does.
+func TestTestsThenOutputFiles(t *testing.T) {
+	testutil.RequireUnixShell(t)
+	const tests = "PATH=./stub:$PATH go test ./..."
+	for name, tc := range map[string]struct {
+		command string
+		want    string
+		prompt  string // what the check before finishing says, "" for none
+	}{
+		"output":            {tests + " && sh gen out/result.json && cat out/result.json | head", OutcomeChecked, ""},
+		"output again":      {"sh gen out/old.json && " + tests + " && sh gen out/result.json", OutcomeChecked, ""},
+		"source":            {tests + " && sh gen new.py", OutcomeUnverified, "could not count"},
+		"existing data":     {tests + " && sh gen config.json", OutcomeUnverified, "could not count"},
+		"file of the model": {tests + " && sh gen notes.txt", OutcomeUnverified, "could not count"},
+		"written by hand":   {tests + " && echo 1 > out/result.json", OutcomeUnverified, "could not count"},
+		"source and output": {tests + " && sh gen out/result.json && sh gen app.py", OutcomeUnverified, "could not count"},
+		"removed":           {tests + " && rm config.json", OutcomeUnverified, "could not count"},
+		"hidden by a pipe":  {tests + " | tail -1 && sh gen out/result.json", OutcomeUnverified, "could not count"},
+		"redirected":        {tests + " 2>&1 && sh gen out/result.json", OutcomeChecked, ""},
+		"redirected pipe":   {tests + " 2>&1 | tail -1", OutcomeUnverified, "could not count"},
+		"hidden by ;":       {tests + "; sh gen out/result.json", OutcomeUnverified, "could not count"},
+		"hidden by ||":      {tests + " || true && sh gen out/result.json", OutcomeUnverified, "could not count"},
+		"tests write it":    {"PATH=./stub:$PATH WRITE=out/result.json go test ./...", OutcomeUnverified, "could not count"},
+		"no test":           {"sh gen out/result.json", OutcomeUnverified, "could not count"},
+		"no check":          {"ls", OutcomeUnverified, "no test, build or other check has succeeded"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, root := testAgent(t)
+			a.Config.CompletionCheck = nil // default on
+			os.MkdirAll(filepath.Join(root, "stub"), 0o755)
+			os.MkdirAll(filepath.Join(root, "out"), 0o755)
+			os.WriteFile(filepath.Join(root, "stub", "go"), []byte("#!/bin/sh\n[ -z \"$WRITE\" ] || echo x > $WRITE\nprintf 'ok  \\tex/p\\t0.1s\\n'\n"), 0o755)
+			os.WriteFile(filepath.Join(root, "gen"), []byte("echo $$ > $1\n"), 0o644)
+			os.WriteFile(filepath.Join(root, "app.py"), []byte("x = 1\n"), 0o644)
+			os.WriteFile(filepath.Join(root, "config.json"), []byte("1\n"), 0o644)
+			a.Grants["create_file"], a.Grants["shell"] = true, true
+			asked, turn := "", 0
+			a.Provider = modelFunc(func(_ context.Context, h []core.Message, _ []core.Tool, _ func(string)) (core.Reply, error) {
+				if last := h[len(h)-1]; last.Role == "user" && strings.Contains(last.Content, "[Automatic check") {
+					asked += last.Content
+				}
+				switch turn++; turn {
+				case 1:
+					return answer(toolCall("c", "create_file", map[string]any{"path": "notes.txt", "content": "x\n"})), nil
+				case 2:
+					return answer(toolCall("t", "shell", map[string]any{"command": tc.command})), nil
+				}
+				return answer(), nil
+			})
+			a.Run(context.Background(), "go")
+			if got := lastFinished(t, a)["outcome"]; got != tc.want {
+				t.Errorf("outcome %v, want %s", got, tc.want)
+			}
+			if tc.prompt == "" && asked != "" || !strings.Contains(asked, tc.prompt) {
+				t.Errorf("asked %q", asked)
+			}
+		})
+	}
+}
+
+// 2>&1 is a redirection, not a background job: such a command is a check, and
+// one that writes files still needs approval.
+func TestRedirectedTestRunIsATest(t *testing.T) {
+	for cmd, want := range map[string]string{
+		"go test ./... 2>&1": "test", "python3 -m unittest -v 2>&1 | tail -1": "test", "pytest -q &> log": "test",
+		"pytest -q > log 2>&1": "test", "go test ./... &": "", "sleep 1 & go test ./...": "",
+	} {
+		if got := checkKind(cmd); got != want {
+			t.Errorf("%s: %q, want %q", cmd, got, want)
+		}
+	}
+	for cmd, want := range map[string]bool{"cat a.txt 2>&1": true, "cat a.txt >& b.txt": false, "cat a.txt &> b.txt": false, "cat a.txt & rm b": false, "cat <&3": false} {
+		if got := readOnlyCommand(cmd); got != want {
+			t.Errorf("readOnlyCommand(%q) = %v", cmd, got)
+		}
+	}
+}
+
+func TestInterpreterFlagsBeforeTestRunner(t *testing.T) {
+	for cmd, want := range map[string]string{"python3 -B -m unittest": "test", "python -B -E -m pytest -q": "test", "python3 -B run.py": "run", "python3 -c pass": "run"} {
+		if got := checkKind(cmd); got != want {
+			t.Errorf("%s: %s, want %s", cmd, got, want)
+		}
 	}
 }

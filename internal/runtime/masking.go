@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -54,6 +55,78 @@ func maskObservations(history []core.Message, cut int) ([]core.Message, int) {
 		masked++
 	}
 	return out, masked
+}
+
+// contentPrograms print the files named in their arguments.
+var contentPrograms = map[string]bool{"cat": true, "sed": true, "head": true, "tail": true, "nl": true, "less": true,
+	"awk": true, "grep": true, "egrep": true, "fgrep": true, "rg": true, "jq": true}
+
+// readsMaskedAgain reports whether the model went back at least twice since
+// the last masking for something it cleared. One look back is normal. More
+// means the work needs what was cleared: masking alone would clear it again,
+// and in a logged run that went on until the requests ran out.
+func (a *Agent) readsMaskedAgain() bool {
+	calls, cleared, again := map[string]core.Call{}, map[string]bool{}, 0
+	for i, m := range a.History {
+		for _, c := range m.ToolCalls {
+			calls[c.ID] = c
+			if fileChangeTools[c.Function.Name] {
+				delete(cleared, a.relative(changedPath(c))) // new content is no second read
+			}
+		}
+		if m.Role != "tool" {
+			continue
+		}
+		sources := a.readSources(calls[m.ToolCallID])
+		if strings.HasPrefix(m.Content, maskPrefix) {
+			var r receipt
+			json.Unmarshal([]byte(m.Content), &r)
+			if r.ArtifactID != "" {
+				sources = append(sources, r.ArtifactID)
+			}
+			for _, s := range sources {
+				cleared[s] = true
+			}
+		} else if i >= a.maskedTo && len(m.Content) >= maskMinBytes && slices.ContainsFunc(sources, func(s string) bool { return cleared[s] }) {
+			again++
+		}
+	}
+	return again >= 2
+}
+
+// readSources lists what a call reads: a file, a stored output, or the files
+// a command such as cat or sed prints.
+func (a *Agent) readSources(c core.Call) []string {
+	var args struct{ Path, ID, Command string }
+	json.Unmarshal([]byte(c.Function.Arguments), &args)
+	switch c.Function.Name {
+	case "read_file":
+		return []string{a.relative(args.Path)}
+	case "read_artifact":
+		return []string{args.ID}
+	case "shell":
+		var out []string
+		for _, words := range splitShell(args.Command) {
+			if len(words) == 0 || !contentPrograms[words[0]] {
+				continue
+			}
+			for _, w := range words[1:] {
+				if !strings.HasPrefix(w, "-") && strings.ContainsAny(w, "./") {
+					out = append(out, a.relative(w))
+				}
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// relative is a path as the project names it, or p itself outside the project.
+func (a *Agent) relative(p string) string {
+	if rel, ok := a.inProject(p); ok {
+		return rel
+	}
+	return p
 }
 
 // readOnlyTools can be run again safely to see their output.

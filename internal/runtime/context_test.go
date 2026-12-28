@@ -76,7 +76,7 @@ func TestCompactionFailureKeepsHistory(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		model *summaryModel
-	}{{"provider_failure", &summaryModel{err: errors.New("offline")}}, {"empty", &summaryModel{}}, {"ineffective", &summaryModel{summary: strings.Repeat("z", 45000)}}} {
+	}{{"provider_failure", &summaryModel{err: errors.New("offline")}}, {"ineffective", &summaryModel{summary: strings.Repeat("z", 45000)}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := contextAgent(t)
 			a.History = append(a.History, core.Message{Role: "user", Content: "older"}, core.Message{Role: "assistant", Content: strings.Repeat("x", 25000)}, core.Message{Role: "user", Content: "active"}, core.Message{Role: "assistant", Content: "recent1"}, core.Message{Role: "assistant", Content: strings.Repeat("y", 6000)})

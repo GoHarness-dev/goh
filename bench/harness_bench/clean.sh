@@ -12,7 +12,7 @@ for root in "$@"; do
 done
 for root in "$@"; do
   [ ! -d "$root/suite_snapshot" ] || chmod -R u+w "$root/suite_snapshot" # the benchmark makes it read-only
-  rm -rf "$root/suite_snapshot" "$root"/tasks/*/provider-trace "$root"/tasks/*/trace/round-*/events.jsonl
+  rm -rf "$root/suite_snapshot" "$root"/tasks/*/provider-trace "$root"/tasks/*/trace/round-*/events.jsonl "$root"/tasks/*/trace/round-*/container.jsonl
 done
 [ -n "${KEEP:-}" ] || exit 0
 "$engine" image list | awk '$1 == "goh/harness-bench" {print $1 ":" $2}' | while read -r image; do

@@ -559,6 +559,9 @@ func (m *model) sidebar(sessionID, modelName string) []string {
 			rows = append(rows, bar)
 		}
 	}
+	if budget := m.budgetRows(); len(budget) > 0 {
+		rows = append(append(rows, "", "BUDGET"), budget...)
+	}
 	if m.a != nil {
 		var tools []string
 		if n := len(m.a.Config.MCP); n > 0 {
@@ -656,6 +659,8 @@ func statusColor(m *model) string {
 		return blue
 	case m.status == "failed" || m.status == "cancelled" || m.lastRun.failedVerification():
 		return red
+	case m.lastRun != nil && m.lastRun.Status == "budget_exhausted" && m.status == m.lastRun.label():
+		return accent
 	case m.lastRun != nil && m.lastRun.Outcome == "unverified" && strings.HasPrefix(m.status, "completed"):
 		// Changes that no check confirmed are not a green result.
 		return accent

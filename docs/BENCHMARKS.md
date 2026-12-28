@@ -262,9 +262,89 @@ Each finding gets one row, from the logs to its measured result. A change that d
 | Seven of 20 runs told to stop repeating a call were still ended as stuck | [The repeated call's own text](https://arxiv.org/abs/2608.23651) drives the repetition, more than the error's wording | Tried only in replays: shorten or drop the repeats | **Not built in.** Repeated again in 4 of 10 and 5 of 10, against 4 of 11 as is |
 | A subagent that reached its 180 s limit ended the parent's run | A bug | The parent goes on with what the subagent has; the limit is 10 minutes | Fixed, no score yet |
 | Large models (`gpt-6.1-sol`, `gpt-6.2-sol`): 11 of 434 sessions had a reply over 4,096 tokens, goh's default limit on most API-key providers | A setting | 16,000 for any model with a window of 200,000 or more | No score yet |
+| 29 of 31 runs at the turn limit ended with the benchmark's proxy refusing a request: goh did not count the 33 summaries it had asked for | A bug | Every model request counts, the last is kept for a closing reply | Fixed, no score yet |
+| 28 of 29 runs lacking a requested file had been cut off. Naming the files in a note did not help (above) | None found | Behaviour instead of wording: near the end of the budget, calls that ignore a missing file are refused, at most three times | No score yet |
+| 91 failed commands gave exactly the output of an earlier failure, mostly with other calls between | See the repeats above | Results count, not only calls: third equal failure, or a file going back and forth | No score yet |
+| 187 of 291 repeated reads came after a compaction | None found | The files in use go back in after a model-written summary, if they fit | No score yet. Watch for more rewriting |
+| 25 runs said `verified`, 4 passed | None needed: a passing public test proves only itself | `verified` is only the user's own check, the model's own is `checked`. `scorecard.py` counts `verified` only, so its false-`verified` rate falls by definition: do not read that as a gain | Changed |
+| Tool messages the model could not act on: 14 refused writes, 9 reads past the end, 6 numbers sent as text, 10 failures hidden by a pipe | Faults | Each answer now carries what the next call needs | Fixed, no score yet |
+| 27B model, 28 read runs: the closing check ran 21 times and led to no file change. It asked for tests, so the same passing tests ran again, or it did not ask at all because some check had passed. Meanwhile rules written in the document the request named were broken | See the closing checks above: at 4.7B no effect, with a finish gate a little, not significant | If the request names a document that already exists, the closing check asks to compare the result with its rules, also after a passing check. It would have asked in 22 of the 28 runs | No score yet. A similar check gave +1.2 (-3.8 to +5.3) with the 4B model and was removed; remove this one too if 27B shows no gain |
 
 A replay rebuilds the recorded conversation up to one moment and asks `qwen3.5:4b` for the next step, once per variant. It is quick but
 small, and says nothing about the end result. The model server stopped during the last two, which is why some have fewer samples.
+
+## Harness-Bench with 27B models
+
+One attempt per task on one Mac (M5 Pro, 24 GB), llama.cpp, 32,768 tokens of context, 60 requests and 1,200 s per task,
+8,192-token replies. Half of the tasks were read for diagnosis, the other half only scored. Costs use Claude Haiku 5.5 prices.
+
+**Qwen3.8-27B** (4-bit, 27 December 2026, goh before the fixes that came from this run, temperature 0.6, thinking `medium`):
+
+| | Tasks | Score | Passed | Tokens per task, in / out | Cost per 100 tasks | Time per task |
+|---|---|---|---|---|---|---|
+| Logs read | 28 | 67.3% | 13 | 144,445 / 10,530 | $0.85 | 413 s |
+| Scored only | 28 | 63.4% | 14 | 127,103 / 8,265 | $0.69 | 319 s |
+| All | 56 of 274 | 65.3% (about 56 to 75) | 27 | 135,774 / 9,397 | $0.77 | 366 s |
+
+Three runs reached the time limit. The benchmark asks the tested model to re-check some failed cases; without those points the
+average is 64.8%. The model has since been replaced, so this result stays as a record and is not a baseline for later runs.
+
+**Qwen4-27B-A3B-Coder** (community cut of Qwen 4 35B, IQ4_XS, 28 December 2026, the same 56 tasks, goh `d036c40` with the fixes from
+the run above, temperature 1.0, thinking `high`):
+
+| | Tasks | Score | Passed | Tokens per task, in / out | Cost per 100 tasks | Time per task |
+|---|---|---|---|---|---|---|
+| Logs read | 28 | 60.9% | 11 | 245,738 / 14,540 | $1.28 | 222 s |
+| Scored only | 28 | 59.9% | 12 | 177,507 / 10,188 | $0.88 | 151 s |
+| All | 56 of 274 | 60.4% (about 51 to 70) | 23 | 211,622 / 12,364 | $1.08 | 187 s |
+
+On the same tasks this is 4.9 points below Qwen3.8-27B (95% about -12 to +2: 17 better, 17 worse, 22 equal), in half the time. The
+model, temperature, thinking level and goh version all differ, so the gap cannot be assigned to any one of them. One run reached the
+request limit and none the time limit. This is the baseline for later Qwen 4 runs.
+
+**The same 56 tasks again with three goh fixes** (28 December 2026, goh `25d882f`, same model and settings): a summary once results
+that masking cleared are read again, summaries written from the original results when they fit, and tests counted when a program writes
+its result after them.
+
+| | Tasks | Score | Passed | Tokens per task, in / out | Cost per 100 tasks | Time per task |
+|---|---|---|---|---|---|---|
+| Logs read | 28 | 66.7% | 13 | 217,513 / 15,203 | $1.26 | 229 s |
+| Scored only | 28 | 57.0% | 11 | 153,922 / 10,244 | $0.86 | 152 s |
+| All | 56 of 274 | 61.8% | 24 | 185,718 / 12,724 | $1.06 | 190 s |
+
+The paired difference is +1.4 points (95% about -7 to +10: 9 better, 15 worse, 32 equal), so the fixes are not shown to change the
+score. Read tasks: +5.9; scored-only tasks: -2.9. Runs goh reports as `checked` rose from 18 to 29, and no run reached the request limit (one before). One attempt per task.
+In both runs 005 lacked the Git history its request names, because the benchmark prepares it only with its experimental environments on.
+`run.py` now runs that preparation; 005 scored 0.8 in both runs, and 1.0 in one run with the history.
+
+**A second batch, 46 other tasks** (28 December 2026, goh `bd2dee0`, same model and settings; summaries now take as many original
+results as fit). 56 were planned; the run was stopped with 10 of the scored-only tasks left. The tasks differ from the first batch, so the scores say nothing
+about whether goh got better or worse:
+
+| | Tasks | Score | Passed | Tokens per task, in / out | Cost per 100 tasks | Time per task |
+|---|---|---|---|---|---|---|
+| Logs read | 28 | 52.5% | 7 | 233,832 / 16,414 | $1.37 | 268 s |
+| Scored only | 18 of 28 | 64.8% | 9 | 211,671 / 12,997 | $1.14 | 200 s |
+| All | 46 | 57.3% (about 48 to 67) | 16 | 225,160 / 15,077 | $1.28 | 242 s |
+
+Why the 21 failed tasks with readable logs failed:
+
+| Cause | Tasks | Which |
+|---|---|---|
+| The model's work was wrong | 14 | 048, 062, 148, 152, 154, 163, 165, 180, 182, 192, 193, 199, 200, 256 |
+| The grader applies a rule the task does not state | 6 | 027, 042, 209, 216, 218, 230 |
+| Unclear | 1 | 266 |
+
+- Unstated rules: 042 was refused for containing a class, yet its code gives the reference answer in all 8 hidden cases. 027's grader reads one line
+  at a time, so wrapped list items count as missing. 209, 216 and 230 recorded repeated checks under field names the grader does not know, and 209 also lost its whole
+  score to a sentence saying that nothing had been sent. 218's rows use other field names than the grader expects. goh is not tuned to these rules.
+- 152 and 182 were refused for an import and a class, but their code also gives wrong answers in most hidden cases, so they count as the model's failures.
+- No failure is put down to goh alone. Three weak points of goh showed up:
+  - Before finishing, goh asks the model to compare its work with the documents the task names. In 13 of the 14 wrong runs the model was asked, and only
+    twice did it change a file afterwards.
+  - `checked` does not mean correct: of 29 runs with that outcome, 11 passed. It says that a command ran without an error.
+  - goh refused to write a scratch file outside the project 14 times, in 12 of the 28 runs. Each refusal costs a request.
+- 2 of 16 summaries still said that contents were missing, against 8 of 11 in the run before.
 
 ## Running
 
@@ -275,6 +355,10 @@ grades on the host, where some checks execute files the model wrote; here that h
 are kept. The image has no browser or desktop. An agent that only runs one command and says it is
 done scores 10.5%. 18 fixture files the tasks name are missing from PawBench's repository. Results have the Harness-Bench layout, so `scorecard.py`, `diagnose.py` and
 `live.py` read both.
+
+Both adapters also record every task as one event log: requests, replies, tool calls, file changes, resources and
+checks. The format is in [`bench/LOG_FORMAT.md`](../bench/LOG_FORMAT.md); `bench/tools/logcheck.py` checks the logs and
+`bench/tools/live.py` shows them on `http://127.0.0.1:4330`.
 
 ```sh
 make bench-check                      # build bin/goh-bench; each task must fail before and pass with its solution

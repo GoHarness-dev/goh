@@ -93,7 +93,7 @@ func (a *Agent) verifyAndMaybeRepair(ctx context.Context) (retry bool, status st
 			break
 		}
 	}
-	a.evidence = &Evidence{Source: "configured", Command: v.Command, Kind: "custom", Passed: passed, ExitCode: out.ExitCode, Revision: revision, RepairAttempt: a.repairsUsed, ArtifactID: out.ArtifactID}
+	a.evidence = &Evidence{Source: "configured", Command: v.Command, Kind: "custom", Summary: map[bool]string{true: "your check passed", false: "your check failed"}[passed], Passed: passed, ExitCode: out.ExitCode, Revision: revision, RepairAttempt: a.repairsUsed, ArtifactID: out.ArtifactID}
 	if passed && worktreeChanged {
 		// The check kept rewriting files: its pass describes a revision that
 		// no longer exists. Not verified, and not a failure either.

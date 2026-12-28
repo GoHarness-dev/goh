@@ -19,6 +19,8 @@ collect)
   [ ! -e "$results/$name" ] || { echo "$results/$name exists: a round never overwrites logs" >&2; exit 2; }
   GOH_IMAGE=$image PYTHONDONTWRITEBYTECODE=1 uv run -q --project research/harness-bench \
     python bench/harness_bench/run.py --run-root "$results/$name" --tasks "$tasks" "$@"
+  # Raw files go only once the structured logs hold what was in them.
+  python3 bench/tools/logcheck.py "bench/results/logs/${LOG_RUN:-$name}" --chunk "$name" || { echo "error: log checks failed for $name; raw files kept" >&2; exit 3; }
   bench/harness_bench/clean.sh "$results/$name"
   ;;
 analyse)

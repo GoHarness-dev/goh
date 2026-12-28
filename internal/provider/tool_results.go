@@ -24,11 +24,15 @@ func ToolResultText(content string) (text string, isError bool, ok bool) {
 		Content *string `json:"content"`
 		Error   bool    `json:"error"`
 		Budget  string  `json:"budget"`
+		Note    string  `json:"note"`
 	}
 	if !strings.HasPrefix(content, "{") || json.Unmarshal([]byte(content), &envelope) != nil || envelope.Content == nil {
 		return content, false, false // a receipt, a summary, or another tool's own format
 	}
 	text, isError, ok = renderToolResult(*envelope.Content, envelope.Error)
+	if envelope.Note != "" {
+		text += "\n[" + envelope.Note + "]"
+	}
 	if envelope.Budget != "" {
 		// The run-budget note goes last, read with the newest result.
 		text += "\n[" + envelope.Budget + "]"

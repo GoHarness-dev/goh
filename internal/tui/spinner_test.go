@@ -141,7 +141,7 @@ func TestLiveTimerShowsTenths(t *testing.T) {
 // Green means a passing or unchanged run; unverified changes are amber,
 // failed verification red.
 func TestOutcomeColors(t *testing.T) {
-	for outcome, want := range map[string]string{"verified": green, "no_changes": green, "unverified": accent, "failed_verification": red} {
+	for outcome, want := range map[string]string{"verified": green, "checked": green, "no_changes": green, "unverified": accent, "failed_verification": red} {
 		r := &runResult{Status: "completed", Outcome: outcome}
 		m := &model{lastRun: r, status: r.label()}
 		if got := statusColor(m); got != want {

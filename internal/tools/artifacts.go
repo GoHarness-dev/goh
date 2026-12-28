@@ -46,7 +46,7 @@ func decodeArtifact(raw json.RawMessage) (artifactArgs, error) {
 			return a, errors.New("artifact arguments cannot be null")
 		}
 	}
-	d := json.NewDecoder(strings.NewReader(string(raw)))
+	d := json.NewDecoder(bytes.NewReader(numbersFromStrings(raw)))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&a); err != nil {
 		return a, err

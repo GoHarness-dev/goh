@@ -47,6 +47,7 @@ func (a *Agent) completeWithFailover(ctx context.Context, purpose string, primar
 	// reconciled with it below.
 	var streamed strings.Builder
 	began := time.Now()
+	ctx = core.WithResendGate(ctx, a.takeRequest)
 	attempt := a.phases.requestStarted(purpose)
 	shown := delta
 	if delta != nil {
@@ -107,6 +108,12 @@ func (a *Agent) completeWithFailover(ctx context.Context, purpose string, primar
 		a.phases.requestEnded(attempt, primaryConfig.Model, served != "", false)
 	}
 	if err != nil {
+		var finish *provider.FinishError
+		if errors.As(err, &finish) && finish.Reason == "length" {
+			// The text of a cut-off reply was shown and is complete as far as
+			// it goes, on every protocol; its tool calls are not.
+			reply.Message = core.Message{Role: "assistant", Content: streamed.String()}
+		}
 		return reply, err
 	}
 	if delta != nil && reply.Message.Content != streamed.String() {
@@ -193,10 +200,13 @@ func (a *Agent) chargeFailed(purpose, model string, r core.Reply, err error) err
 // errRunTokens marks a run stopped at its max_run_tokens limit.
 var errRunTokens = errors.New("run stopped at the max_run_tokens limit")
 
-// tokenBudgetErr reports whether the run's observed usage has reached
-// max_run_tokens. The limit is checked at request boundaries, so a single
+// tokenBudgetErr reports whether the run has reached max_turns,
+// max_run_tokens or max_run_cost. The limit is checked at request boundaries, so a single
 // request can finish above it; no further request is sent once it is hit.
 func (a *Agent) tokenBudgetErr() error {
+	if a.Config.MaxTurns > 0 && a.requestsLeft() <= 0 {
+		return fmt.Errorf("%w (%d requests)", errTurnLimit, a.Config.MaxTurns)
+	}
 	if a.Config.MaxRunTokens > 0 && a.runTokens >= a.Config.MaxRunTokens {
 		return fmt.Errorf("%w (%d used of %d)", errRunTokens, a.runTokens, a.Config.MaxRunTokens)
 	}
@@ -231,6 +241,9 @@ func (a *Agent) completeRoutes(ctx context.Context, purpose string, primary Mode
 		a.recordFailover(purpose, from, "", "cooldown", "skipped", "primary is cooling down after a recent failure")
 		err = provider.ErrConnection
 	} else {
+		if !a.takeRequest() {
+			return core.Reply{}, "", a.tokenBudgetErr()
+		}
 		reply, err = primary.Complete(ctx, history, defs, delta)
 		if e := a.chargeFailed(purpose, primaryConfig.Model, reply, err); e != nil {
 			return core.Reply{}, "", e
@@ -288,6 +301,7 @@ func (a *Agent) completeRoutes(ctx context.Context, purpose string, primary Mode
 		if e := a.recordFailover(purpose, from, name, reason, "attempting", ""); e != nil {
 			return core.Reply{}, e, true
 		}
+		a.takeRequest() // tokenBudgetErr above left room for it
 		r, e := model.Complete(ctx, history, defs, delta)
 		if ce := a.chargeFailed(purpose, config.Model, r, e); ce != nil {
 			return core.Reply{}, ce, true
@@ -336,6 +350,7 @@ func (a *Agent) completeRoutes(ctx context.Context, purpose string, primary Mode
 		if e := a.tokenBudgetErr(); e != nil {
 			return core.Reply{}, "", e
 		}
+		a.takeRequest()
 		reply, err = primary.Complete(ctx, history, defs, delta)
 		if e := a.chargeFailed(purpose, primaryConfig.Model, reply, err); e != nil {
 			return core.Reply{}, "", e

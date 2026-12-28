@@ -139,6 +139,10 @@ func (a *Agent) accessDecision(p core.Permission) (allow bool, confine string, l
 		if a.Tools == nil {
 			return false, "", ""
 		}
+		if a.Tools.InScratch(name, p.Arguments) {
+			level, _ = a.levelAt(root)
+			return level.Rank() >= core.AccessEdits.Rank(), "", level
+		}
 		paths, err := a.Tools.MutationPaths(name, p.Arguments)
 		if err != nil || len(paths) == 0 {
 			return false, "", ""

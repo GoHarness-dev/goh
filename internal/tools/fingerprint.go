@@ -27,6 +27,18 @@ var cacheDirs = map[string]bool{".git": true, "node_modules": true, "__pycache__
 // Folders in e.StateDirs (GoHarness's own session storage, when it sits
 // inside the project) are skipped too.
 func (e *Engine) Fingerprint() (sum string, ok bool) {
+	return e.survey(func(string, []byte) {})
+}
+
+// Survey is Fingerprint with a map from each file it covers to a stamp that
+// changes when the file does.
+func (e *Engine) Survey() (files map[string]string, sum string, ok bool) {
+	files = map[string]string{}
+	sum, ok = e.survey(func(p string, stamp []byte) { files[p] = string(stamp) })
+	return files, sum, ok
+}
+
+func (e *Engine) survey(file func(path string, stamp []byte)) (sum string, ok bool) {
 	skipRel := map[string]bool{}
 	base := e.root
 	if r, err := filepath.EvalSymlinks(base); err == nil {
@@ -80,10 +92,11 @@ func (e *Engine) Fingerprint() (sum string, ok bool) {
 		binary.LittleEndian.PutUint64(b[0:], uint64(info.Size()))
 		binary.LittleEndian.PutUint64(b[8:], uint64(info.ModTime().UnixNano()))
 		binary.LittleEndian.PutUint64(b[16:], uint64(info.Mode()))
+		stamp := append(b[:], changeStamp(root, p, info)...)
 		h.Write([]byte(p))
 		h.Write([]byte{0})
-		h.Write(b[:])
-		h.Write(changeStamp(root, p, info))
+		h.Write(stamp)
+		file(p, stamp)
 		return nil
 	})
 	if err != nil || n > fingerprintLimit {

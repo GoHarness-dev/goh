@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -41,6 +42,9 @@ type Result struct {
 	// Budget is a run-budget note the runtime adds to the newest result of
 	// a batch (see runtime/budget.go); tools never set it.
 	Budget string `json:"budget,omitempty"`
+	// Note is the runtime's remark on this result, for the model (see
+	// runtime/circles.go); tools never set it.
+	Note string `json:"note,omitempty"`
 }
 type Engine struct {
 	root, artifacts string
@@ -83,6 +87,10 @@ type Engine struct {
 	// an edit that gives no expected_sha256.
 	seenMu sync.Mutex
 	seen   map[string]string
+	// scratchEngine works on the scratch folder's files; its shownRoot is put
+	// before their paths in results (see scratchCall).
+	scratchEngine *Engine
+	shownRoot     string
 }
 type args struct {
 	Path     string `json:"path,omitempty"`
@@ -156,6 +164,12 @@ func (e *Engine) Definitions() []Definition {
 		for i, d := range defs {
 			if d.Name == "shell" || d.Name == "job_start" {
 				defs[i].Description = strings.Replace(d.Description, "This is not sandboxed.", "Runs inside the configured OS sandbox: writes outside the project and temporary folders fail, and network access may be blocked.", 1)
+				if e.Sandbox.Container != "" { // it has its own files and environment
+					defs[i].Description = strings.Replace(defs[i].Description, scratchNote, "", 1)
+				}
+			}
+			if d.Name == "write_file" && e.Sandbox.Container != "" {
+				defs[i].Description = strings.Replace(d.Description, writeScratchNote, "", 1)
 			}
 		}
 	}
@@ -211,11 +225,38 @@ func baseDefinitions() []Definition {
 		{"glob", "Find files by glob pattern (*, ?, [..], **, {a,b}), optionally under path. Returns up to 100 sorted paths.", s(map[string]any{"pattern": str(), "path": str()}, "pattern")},
 		{"apply_patch", "Apply a multi-file patch with Add/Update/Delete/Move file headers. expected_sha256 maps each existing file it changes to its sha256 from read_file. Each file is written atomically; the patch as a whole is not.", s(map[string]any{"patchText": str(), "patch": map[string]any{"type": "string", "description": "Same as patchText (for models trained on that name); give exactly one of them."}, "expected_sha256": map[string]any{"type": "object", "additionalProperties": str()}})},
 		{"create_file", "Create a new UTF-8 file; fail if it exists. Parent directory must exist.", s(map[string]any{"path": str(), "content": str()}, "path", "content")},
-		{"write_file", "Create a file, or replace all of an existing one you have read; to change part of a file use edit_file. Refused if the file changed since; expected_sha256 is optional.", s(write, "path", "content")},
+		{"write_file", "Create a file (and its missing folders), or replace all of an existing one you have read; to change part of a file use edit_file. Refused if the file changed since; expected_sha256 is optional." + writeScratchNote, s(write, "path", "content")},
 		{"edit_file", "Replace exact old_text with new_text in a file you have read; one occurrence unless replace_all. Refused if the file changed since; expected_sha256 is optional.", s(edit, "path", "old_text", "new_text")},
-		{"shell", "Run a shell command in the project. This is not sandboxed.", s(map[string]any{"command": str(), "cwd": str(), "timeout_seconds": number(1, 600)}, "command")},
+		{"shell", "Run a shell command in the project. This is not sandboxed." + scratchNote, s(map[string]any{"command": str(), "cwd": str(), "timeout_seconds": number(1, 600)}, "command")},
 	}, jobDefinitions(s, str, number)...)
 }
+
+// numberArgs are the integer arguments of the tools in this package.
+var numberArgs = []string{"start_line", "end_line", "limit", "timeout_seconds", "offset", "wait_seconds"}
+
+// numbersFromStrings rewrites a number a model sent as text ("end_line":
+// "40") as a number. Anything else is left for the decoder to judge.
+func numbersFromStrings(raw json.RawMessage) json.RawMessage {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return raw
+	}
+	changed := false
+	for _, k := range numberArgs {
+		var text string
+		if v, ok := obj[k]; ok && json.Unmarshal(v, &text) == nil {
+			if n, err := strconv.Atoi(strings.TrimSpace(text)); err == nil {
+				obj[k], changed = json.RawMessage(strconv.Itoa(n)), true
+			}
+		}
+	}
+	if !changed {
+		return raw
+	}
+	b, _ := json.Marshal(obj)
+	return b
+}
+
 func decode(name string, raw json.RawMessage) (args, error) {
 	var a args
 	if len(raw) > 1<<20 {
@@ -245,6 +286,10 @@ func decode(name string, raw json.RawMessage) (args, error) {
 		if _, ok := obj[k]; !ok {
 			return a, fmt.Errorf("missing argument %q", k)
 		}
+	}
+	raw = numbersFromStrings(raw)
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return a, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -297,6 +342,9 @@ func (e *Engine) clean(path string, allowRoot bool) (string, error) {
 
 // cleanIn is clean with absolute paths inside root made relative to it.
 func cleanIn(root, path string, allowRoot bool) (string, error) {
+	if _, ok := cutScratch(path); ok {
+		return "", fmt.Errorf("this tool cannot use %s here; use a shell command", scratchRef)
+	}
 	if root != "" && filepath.IsAbs(path) {
 		rel, err := projectRelative(root, path)
 		if err != nil {
@@ -337,7 +385,7 @@ func projectRelative(root, path string) (string, error) {
 		rest = filepath.Join(filepath.Base(existing), rest)
 		existing = parent
 	}
-	return "", fmt.Errorf("%s is outside the project (%s); file tools work only inside it", path, root)
+	return "", fmt.Errorf("%s is outside the project (%s); file tools work only inside it. For a temporary file use a path under %s/, a folder kept outside the project", path, root, scratchRef)
 }
 
 func clean(path string, allowRoot bool) (string, error) {
@@ -581,6 +629,54 @@ func (e *Engine) lastSeen(path string) string {
 	return e.seen[path]
 }
 
+// UnseenError refuses a change to a file whose current text the model has not
+// seen. Content is that text when it is short enough to send along; the
+// change may then be repeated once the refusal has reached the model
+// (MarkSeen).
+type UnseenError struct {
+	Path, Why, Content string
+	sum                string
+}
+
+func (e *UnseenError) Error() string {
+	if e.sum == "" {
+		return fmt.Sprintf("Not changed: %s %s. Call read_file on it, then repeat this call without expected_sha256.", e.Path, e.Why)
+	}
+	return fmt.Sprintf("Not changed: %s %s. Its current content is below; check that your change still fits it, then repeat this call without expected_sha256.\n%s", e.Path, e.Why, e.Content)
+}
+
+// maxRefusedContent bounds the file text sent with a refusal.
+const maxRefusedContent = 16 << 10
+
+func (e *Engine) unseen(path string, b []byte, why string) error {
+	if len(b) > maxRefusedContent || e.denied(path) {
+		return &UnseenError{Path: e.shownRoot + path, Why: why}
+	}
+	return &UnseenError{Path: e.shownRoot + path, Why: why, Content: string(b), sum: hash(b)}
+}
+
+// MarkSeen records that the content of a refusal has been given to the model,
+// so repeating the call is allowed unless the file changes again. Callers do
+// this only after the whole batch: a second call sent in the same reply was
+// written without seeing the content.
+func (e *Engine) MarkSeen(r *UnseenError) {
+	if r.sum == "" {
+		return
+	}
+	if rel, ok := cutScratch(r.Path); ok {
+		if s := e.scratchFiles(); s != nil {
+			s.MarkSeen(&UnseenError{Path: rel, sum: r.sum})
+		}
+		return
+	}
+	e.seenMu.Lock()
+	defer e.seenMu.Unlock()
+	if e.seen == nil {
+		e.seen = map[string]string{}
+	}
+	e.seen[r.Path] = r.sum
+}
+
 func contentCheck(s string) error {
 	if len(s) > MaxFile {
 		return errors.New("file exceeds 4MiB")
@@ -597,8 +693,15 @@ func (e *Engine) mutation(r *os.Root, name string, a args) (before, after []byte
 	if err = contentCheck(a.New); err != nil {
 		return
 	}
-	if err = checked(r, a.Path, true); err != nil {
+	// checked stops at the first part that is missing: what comes before it is
+	// inside the boundary, and write_file creates the rest.
+	if err = checked(r, a.Path, true); err != nil && !(name == "write_file" && a.Expected == "" && os.IsNotExist(err)) {
 		return
+	}
+	if err != nil {
+		if err = unexpanded(r, a.Path); err != nil {
+			return
+		}
 	}
 	_, statErr := r.Lstat(a.Path)
 	missing := os.IsNotExist(statErr)
@@ -621,12 +724,12 @@ func (e *Engine) mutation(r *os.Root, name string, a args) (before, after []byte
 	}
 	if a.Expected == "" {
 		if a.Expected = e.lastSeen(a.Path); a.Expected == "" {
-			err = fmt.Errorf("%s exists and was not read in this session: call read_file on it first, then repeat this call", a.Path)
+			err = e.unseen(a.Path, before, "exists and was not read in this session")
 			return
 		}
 	}
 	if hash(before) != a.Expected {
-		err = errors.New("stale file: expected_sha256 does not match the file now; read_file it again, then repeat this call without expected_sha256")
+		err = e.unseen(a.Path, before, "is not what expected_sha256 or your last read of it says (stale file)")
 		return
 	}
 	if name == "edit_file" && (a.Start > 0 || a.End > 0) {
@@ -692,6 +795,9 @@ func (e *Engine) Prepare(name string, raw json.RawMessage) (string, bool, error)
 	}
 	if name == "apply_patch" {
 		return e.preparePatch(raw)
+	}
+	if s, args, ok := e.scratchCall(name, raw); ok {
+		return s.Prepare(name, args)
 	}
 	a, err := decode(name, raw)
 	if err != nil {
@@ -768,6 +874,9 @@ func result(v any) Result {
 // requested range does not fit in one result.
 const readWindowBytes = 32 << 10
 
+// pastEndLines is how much of a file's end answers a read past it.
+const pastEndLines = 20
+
 // readWindow returns the first whole lines of b[from:to] (from is the start
 // of line start) that fit, with the file's length and how to read on.
 func readWindow(b []byte, path string, start, from, to, total int) Result {
@@ -817,7 +926,14 @@ func (e *Engine) Execute(ctx context.Context, name string, raw json.RawMessage) 
 	}
 	return res
 }
-func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) Result {
+func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) (res Result) {
+	if s, args, ok := e.scratchCall(name, raw); ok {
+		res := s.execute(ctx, name, args)
+		if name == "write_file" || name == "create_file" {
+			return noteMoved(res, raw)
+		}
+		return res
+	}
 	if fileMutation(name) || name == "apply_patch" {
 		if paths, err := e.MutationPaths(name, raw); err == nil {
 			if err := e.CheckWritable(paths); err != nil {
@@ -883,7 +999,7 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		}
 		whole := a.Start == 0 && a.End == 0
 		if total == 0 && whole {
-			return result(map[string]any{"path": a.Path, "content": "", "sha256": hash(b), "total_lines": 0})
+			return result(map[string]any{"path": e.shownRoot + a.Path, "content": "", "sha256": hash(b), "total_lines": 0})
 		}
 		if a.Start == 0 {
 			a.Start = 1
@@ -891,8 +1007,12 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		if a.End == 0 || a.End > total {
 			a.End = total
 		}
+		note := ""
 		if a.Start > total {
-			return failure(errors.New("start_line exceeds file length"))
+			// The length and the end of the file answer what the call was
+			// after; an error only led to another guess.
+			note = fmt.Sprintf("start_line %d is past the end: the file has %d lines. These are its last lines.", a.Start, total)
+			a.Start, a.End = max(1, total-pastEndLines+1), total
 		}
 		startOffset, endOffset, line := 0, len(b), 1
 		for i, c := range b {
@@ -910,7 +1030,10 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		if a.End == total {
 			endOffset = len(b) // through the end, final newline included
 		}
-		out := map[string]any{"path": a.Path, "content": string(b[startOffset:endOffset]), "sha256": hash(b), "start_line": a.Start, "end_line": a.End, "total_lines": total}
+		out := map[string]any{"path": e.shownRoot + a.Path, "content": string(b[startOffset:endOffset]), "sha256": hash(b), "start_line": a.Start, "end_line": a.End, "total_lines": total}
+		if note != "" {
+			out["note"] = note
+		}
 		if r := result(out); !r.Error {
 			return r
 		}
@@ -920,11 +1043,11 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 			// window of the start stayed in the conversation and was resent
 			// with every later request (5.7x the input tokens), while models
 			// told the length went to grep and a short line range.
-			return failure(fmt.Errorf("%s has %d lines (%d KB), more than one result holds; read a line range with start_line and end_line, or grep for what you need", a.Path, total, len(b)>>10))
+			return failure(fmt.Errorf("%s has %d lines (%d KB), more than one result holds; read a line range with start_line and end_line, or grep for what you need", e.shownRoot+a.Path, total, len(b)>>10))
 		}
 		// An explicit range that is too large: the lines from start_line
 		// that fit, whole lines only, and how to continue.
-		return readWindow(b, a.Path, a.Start, startOffset, endOffset, total)
+		return readWindow(b, e.shownRoot+a.Path, a.Start, startOffset, endOffset, total)
 	case "glob":
 		return globFiles(ctx, r, a, e.denied)
 	case "list_files", "search", "grep":
@@ -934,9 +1057,25 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 		if err != nil {
 			return failure(err)
 		}
+		if !create && bytes.Equal(before, after) {
+			e.remember(a.Path, after)
+			return result(map[string]any{"path": e.shownRoot + a.Path, "sha256": hash(after), "bytes": len(after), "created": false, "unchanged": true,
+				"note": "Nothing was written: the file already has exactly this content. Go on with the next step."})
+		}
 		nonce := make([]byte, 12)
 		if _, err = rand.Read(nonce); err != nil {
 			return failure(err)
+		}
+		if create && name == "write_file" {
+			made, err := makeFolders(r, filepath.Dir(a.Path))
+			defer func() {
+				if res.Error {
+					removeFolders(r, made) // keeps any that is not empty
+				}
+			}()
+			if err != nil {
+				return failure(err)
+			}
 		}
 		temp := filepath.Join(filepath.Dir(a.Path), ".harness-"+hex.EncodeToString(nonce))
 		f, err := r.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -993,7 +1132,7 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 			return failure(fmt.Errorf("file published but parent directory synchronization failed: %w", syncErr))
 		}
 		e.remember(a.Path, after)
-		out := map[string]any{"path": a.Path, "sha256": hash(after), "bytes": len(after), "created": create}
+		out := map[string]any{"path": e.shownRoot + a.Path, "sha256": hash(after), "bytes": len(after), "created": create}
 		if name == "write_file" && !create {
 			if note := rewriteNote(before, after); note != "" {
 				out["note"] = note
@@ -1004,13 +1143,59 @@ func (e *Engine) execute(ctx context.Context, name string, raw json.RawMessage) 
 	return failure(errors.New("unknown tool"))
 }
 
+// shellFolder is a folder name only a shell would expand. Lower-case names such
+// as "$id" are route folders of web frameworks.
+var shellFolder = regexp.MustCompile(`^(~|\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\})$`)
+
+// unexpanded refuses a path whose first folder is missing and is a shell
+// variable or "~": creating it would put the file in a folder of that name.
+func unexpanded(r *os.Root, path string) error {
+	first, _, inFolder := strings.Cut(path, string(os.PathSeparator))
+	if !inFolder || !shellFolder.MatchString(first) {
+		return nil
+	}
+	if _, err := r.Lstat(first); !os.IsNotExist(err) {
+		return nil
+	}
+	return fmt.Errorf("%s is not expanded here: file tools take a path in the project as it is written. For a temporary file use a path under %s/", first, scratchRef)
+}
+
+// makeFolders creates the missing folders of dir and returns them, outermost
+// first.
+func makeFolders(r *os.Root, dir string) (made []string, err error) {
+	for d := dir; d != "."; d = filepath.Dir(d) {
+		if _, err := r.Lstat(d); !os.IsNotExist(err) {
+			break
+		}
+		made = append([]string{d}, made...)
+	}
+	for i, d := range made {
+		if err = r.Mkdir(d, 0o755); err != nil {
+			return made[:i], err
+		}
+		parent, err := r.Open(filepath.Dir(d))
+		if err != nil {
+			return made[:i+1], err
+		}
+		err = platform.SyncDir(parent)
+		parent.Close()
+		if err != nil {
+			return made[:i+1], err
+		}
+	}
+	return made, nil
+}
+
+func removeFolders(r *os.Root, made []string) {
+	for i := len(made) - 1; i >= 0; i-- {
+		r.Remove(made[i])
+	}
+}
+
 // rewriteNote says when replacing a whole file changed little of it. Small
 // models retype long files for each small fix, which costs most of their time
 // and output; a file under 20 lines is cheap to retype.
 func rewriteNote(before, after []byte) string {
-	if bytes.Equal(before, after) {
-		return "The file already had exactly this content: nothing changed."
-	}
 	a, _ := diffLines(string(before))
 	b, _ := diffLines(string(after))
 	same := 0
@@ -1238,4 +1423,10 @@ func (e *Engine) sandboxPolicy(ctx context.Context) *sandbox.Policy {
 		return nil
 	})
 	return &p
+}
+
+// WasRead reports whether this engine has read or written path.
+func (e *Engine) WasRead(path string) bool {
+	p, err := e.clean(path, false)
+	return err == nil && e.lastSeen(p) != ""
 }

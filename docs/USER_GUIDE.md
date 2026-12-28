@@ -41,9 +41,11 @@ pressing Enter in chat reopens it, keeping any message you typed as a draft. Lat
 - **Anthropic, OpenAI, OpenRouter, Google Gemini, Groq** — opens the provider's API key page.
   Paste the key and press Ctrl+S. The key is checked with the provider before anything is saved,
   then the models it can use are listed. Context windows are taken from the provider when reported.
-- **Ollama (local)** — lists models from a local Ollama server; no key needed. goh assumes a
-  32,768-token context window. Ollama may give a model less on a computer with little memory: start it
-  with `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. Ollama connections saved by an older goh have
+- **Ollama (local)** — lists models from a local Ollama server; no key needed. When Ollama is
+  installed but not running, goh asks and then starts it, also when a chat that uses it opens; it stays
+  on after goh closes. When it has no models, goh asks for a name from ollama.com and downloads it. goh
+  assumes a 32,768-token context window and starts Ollama with that. An Ollama you start yourself may
+  give a model less: use `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. Ollama connections saved by an older goh have
   8,192, which is too small for any message; raise `context_window` to 32768.
 - **Custom provider** — name, URL, protocol (`chat_completions`, `openai_responses` or
   `anthropic_messages`), key, model, context window and an optional key environment variable.
@@ -340,11 +342,12 @@ prototype: `submission-evidence`, `recoverable-compression`, `retrieval-expansio
 `task-recitation`, `sectioned-summary` (compaction summaries under fixed headings) or `independent-review` (a fresh read-only subagent reviews the changes once before the run ends; a failing verdict goes back to the model once) or `tainted-approvals` (after a run reads web, search or MCP output, session approvals of `webfetch` and `websearch` ask again for the rest of the run; `--allow` grants still apply) or `ranked-map` (`repo_map` orders files by PageRank over name references, so its limit keeps the most-referenced code; a project too large for the session-start file list gets the top of that map instead) or `drop-superseded` (automatic compaction first drops older writes and edits of files the model has since written again in full; the journal keeps them). All are off by
 default; see [experiments](BENCHMARKS.md).
 
-`run_finished` carries `outcome` (`verified`, `unverified`, `no_changes`, `failed_verification`)
+`run_finished` carries `outcome` (`verified`: the check you configured passed; `checked`: a check the
+model chose passed, which proves only what that check tests; `unverified`, `no_changes`, `failed_verification`)
 and, additively, `verification_detail`: `change_tracking` (`known`, or `unknown` when the project
 is too large or unreadable to fingerprint; the configured verifier then runs after any command
 that may write) and `evidence` (the check behind the outcome: `source` `shell` or `configured`,
-`command`, `kind` `test`/`build`/`assert`/`run`/`custom`, `scope`, `passed`, `exit_code`,
+`command`, `summary` in words: it says when only a script outside the project ran, or when the run changed the tests that passed, `kind` `test`/`build`/`assert`/`run`/`custom`, `scope`, `passed`, `exit_code`,
 `revision`). Only a recognized check counts as verification: a test runner, an explicit assertion,
 or running the program, judged by the program each part of the
 command runs (so `echo "go test"` is not a test), and a test run whose output says it ran no tests
@@ -352,7 +355,9 @@ does not count. A build, lint or type check alone leaves the run `unverified`: i
 `evidence` of kind `build`, but shows only that the code compiles. `pwd`, `ls` or `git status` are not checks. The configured verifier runs as a journaled
 effect: if it is interrupted or its cleanup is uncertain, the run stops and the next one needs
 `--acknowledge-uncertain`. A verifier that changes files is run once more on its own result; if it
-changes files again, the outcome is `unverified`.
+changes files again, the outcome is `unverified`. `files` lists what the run `created`, `modified` and
+`deleted`, `missing_files` the files the request names that do not exist, and `requests` of `max_requests`
+the model requests used.
 
 ### Several tasks at once
 
@@ -597,13 +602,16 @@ Without `verify`, a run that changed files is reminded once before it finishes w
 passed after the last change; only a build, lint or type check did; the passing checks used a fake, mock or stub the model wrote; or the
 only passing tests were picked by name (`go test -run`, `pytest -k` or `::`, `jest -t`,
 `cargo test NAME` and similar), in which case it is asked to run the full tests of what it changed.
-A run that changed only documents or data is asked to compare them with the request instead.
-`"completion_check": false` turns the reminder off.
+When the request names a text document that was already there (`Follow docs/rules.md`), the run is also
+asked once to compare its result with that document's rules, even after a passing check.
+It is also reminded once of files the request names that do not exist, and of files the request says must
+stay as they are but that changed. `"completion_check": false` turns the reminder off.
 
 Run budgets (child tasks count against the parent):
 
 | Field | Limit |
 | --- | --- |
+| `max_turns` | Model requests per run (default 64), with summaries and resends; the last is for a closing reply. A child task has its own |
 | `max_tool_calls` | Tool calls per run |
 | `max_run_seconds` | Wall time per run |
 | `max_run_tokens` | Input + output tokens as reported by the provider |
@@ -631,7 +639,7 @@ checked between requests, so one request can finish above it.
 | --- | --- |
 | `list_files`, `read_file` | Read the project |
 | `glob`, `grep` | Recursive globs (≤100 files) and Go-regex line search (≤100 lines) |
-| `write_file`, `edit_file` | Hash-guarded file changes (`write_file` creates a file or replaces one) |
+| `write_file`, `edit_file` | Hash-guarded file changes (`write_file` creates a file with its missing folders, or replaces one). Like `read_file`, they also work in `$GOH_SCRATCH`, a temporary folder for helper scripts whose files are not project changes. A path under the system's temporary folder (`/tmp/x.py`) where no file exists yet is taken as `$GOH_SCRATCH/x.py`, and the result says so |
 | `apply_patch` | Multi-file Add/Update/Delete/Move patches |
 | `shell`, `job_start` | Commands and background jobs |
 | `todowrite` | Session task list (≤1,000 tasks) |
@@ -726,7 +734,8 @@ reported for them, with a 15% margin. When the context fills, compaction runs:
    pointing to the journal. If the result fits in half the context window, no summary is needed.
    Disable with `"compaction_masking": false`.
 2. **Summary.** Otherwise the model summarises the masked view, preserving the active request,
-   the two most recent tool groups, unresolved calls and the task list.
+   the two most recent tool groups, unresolved calls and the task list. If the reply is no summary
+   (empty, or a tool call written as text), goh lists the latest steps itself.
 
 A tool result larger than the window allows is cut to its beginning plus a note; once it is older,
 it becomes a plain receipt. A fetched page or shell log stays readable through `read_artifact`.

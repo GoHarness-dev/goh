@@ -4,9 +4,49 @@ GoHarness releases, newest first. Dates are commit dates.
 Each entry lists user-visible changes; evidence for each is in
 [VERIFICATION.md](docs/development/VERIFICATION.md).
 
-## Unreleased
+## 1.2.0 — 2026-12-28
+
+goh is more honest about what it tested, gets further with small local models, and sets up Ollama for you.
+
+- **Ollama:** goh offers to start it when it is off, and to download a model when it has none.
+- **Honest results:** `verified` now means that your own check passed. A check the model chose is `checked`, with what it showed.
+- **Small models:** runs no longer end early because of a cut-off reply, an empty reply or a bad summary.
+- **Terminal:** a run ends with a summary of its files, what was checked and what is missing. Mouse selection copies text.
+
+On Harness-Bench, goh with a community build of Qwen4-27B scored 61.8 of 100 on 56 of the 274 tasks and passed 24
+([results and limits](docs/BENCHMARKS.md)). The last changes to Ollama, temporary files and the wording of `checked` came after that run.
+
+**Check these when you upgrade**
+- Scripts that read `outcome`: `verified` is rarer, and `checked` is new.
+- `max_turns` counts every model request, so a low limit is reached sooner.
+- Under Auto, commands that run without asking have no network unless `"sandbox": {"network": true}` is set.
+- An Ollama connection saved by an older goh keeps its 8,192-token window; raise `context_window` to 32768.
+
+**Findings of the logged benchmark runs** ([results](docs/BENCHMARKS.md))
+- **Changed:** `max_turns` counts every model request: summaries and resends too, not only turns. The last one is kept for a closing reply. A service that caps requests no longer cuts a run off before goh expects it. A subagent has its own limit.
+- **Changed:** `outcome` is `verified` only when the check you configured (`verify.command`) passed. A check the model chose gives the new `checked`, and `evidence.summary` says what it showed, such as "2 project tests passed". 21 of 25 runs called `verified` had failed the benchmark's grader.
+- `evidence.summary` says whose check it was: "a script that is not part of the project ran without an error; it has no assertion" for code the model typed into a command, and "(this run changed test files)" beside passing tests. The terminal's run summary lists such a result under `Checked`, no longer under `Proven`. The outcome names and when they apply are unchanged.
+- When a run is almost out of requests or time, calls that ignore a file the request names and that does not exist yet are refused, at most three times. A run about to end without such a file is asked for it once.
+- A file the request says must stay as it is: the first try to change it is refused, a repeat goes through. Before a run ends, goh names protected files that changed anyway, and files nobody asked for.
+- When a request names a document that already exists, such as a specification or policy, goh asks the model once before the run ends to compare its result with that document's rules, also after a passing check. It asks for a comparison by reading, and for a command only where reading cannot settle a rule: asked for a test script, models spent up to 11 minutes writing and repairing one. `completion_check: false` or a configured `verify.command` turns it off.
+- The same failure for the third time, or a file put back and forth between two versions, is pointed out to the model, also with other calls in between.
+- Small models often answered a request for a compaction summary with their next tool call, written as text, and goh kept that as the summary. The request now ends with the instruction instead of the session log. A reply that is only a tool call, or empty, is no longer used: goh lists the earlier summary and the latest steps itself. `/compact` reports it and changes nothing.
+- A compaction summary is written from the tool results themselves, also those cleared by an earlier compaction. When they do not all fit in the request, it gets the newest that do, and only both ends of call arguments over 4,000 bytes. Before, it was written from the receipts that replace older results, so it often said only that a file had been read.
+- When the model has gone back twice or more for files and outputs that compaction cleared, the next compaction writes a summary instead of clearing them again. Before, a run could read the same files until its requests ran out.
+- Tests that pass in a command that then runs the program and writes its result (`tests && program`) count as a check, when all it wrote is new data files. A pipe later in such a chain no longer hides them, and `python3 -B -m pytest` and test commands with `2>&1` are recognized as test runs. When a check ran but cannot be counted, goh says so instead of claiming that no check has succeeded.
+- After a compaction the model still has the current content of the files it works with. The text of a reply cut off at the output limit is kept.
+- A refused edit comes with the file's current content (up to 16 KB). Reading past the end of a file returns its last lines. Line numbers written as text are accepted. A failure hidden by a pipe (`cmd | head`) is reported. An unchanged `write_file` writes nothing and says so.
+- Commands have a scratch folder outside the project, `$GOH_SCRATCH`, removed with the session's jobs. `read_file`, `write_file`, `create_file` and `edit_file` accept paths under it too, and `write_file` says so: models wrote whole helper scripts to `/tmp`, were refused and typed them again. Scratch files get no checkpoint and do not count as changed files.
+- A helper script written to `/tmp/x.py` or another path under the system's temporary folder goes to `$GOH_SCRATCH/x.py`, and the result names that path. Before, it was refused and the model typed the whole file again. Nothing is written outside the project and the scratch folder; a path where a file already exists is refused as before.
+- `write_file` creates the missing folders of a new file. Before, the write failed and the model sent the whole file again. Checkpoints cover such files; undo removes the file and leaves the empty folder. A new first folder named like an unexpanded shell path (`$TMPDIR`, `${HOME}`, `~`) is refused.
+- A command that uses three quarters of the machine's memory is stopped (macOS and Linux; a sandbox container has its own limit).
+- `run_finished` adds `files`, `missing_files`, `requests` and `max_requests`; new events `finishing` and `going_in_circles`.
 
 **Terminal app**
+- Ollama: when it is installed but not running, `/connect`, `/models` and opening a chat that uses it ask and then start it, with a 32,768-token context. When it has no models, goh asks for a name and downloads it, showing progress. A chat whose Ollama model was deleted says so when it opens. Before, `/connect` ended with "lists no chat models for this key".
+- A run that changed files, missed one or ran out of budget ends with a summary: its files, what was proven, what is missing and why it stopped.
+- The status line ("step 12 of 64") and the sidebar show the request budget, and the time left with `max_run_seconds`.
+- Compactions, subagents, checks and other run events are sentences instead of raw JSON. A run going in circles says so while you can still steer it.
 - Dragging with the mouse selects text and copies it, without the sidebar or margins. goh takes the mouse for the wheel, which had made selecting impossible in most terminals. On a Mac, copying (also `/copy`) now works in Terminal.app, which ignores the usual clipboard sequence.
 - **Changed:** a new Ollama connection gets a 32,768-token context window. The old 8,192 had no room for goh's own instructions and tools, so even "hello" failed.
 - When a context window is too small, the error names its size and where to raise it. Run errors are shown once, as text, instead of twice with raw JSON.

@@ -47,7 +47,7 @@ func TestInlineScriptCheckVerifiesARun(t *testing.T) {
 		[]core.Call{toolCall("t", "shell", map[string]any{"command": "set -eu\ntest -s out.txt\nsh - <<'SH'\ngrep -qx 42 out.txt\nSH"})},
 	)
 	a.Run(context.Background(), "go")
-	if got := lastFinished(t, a)["outcome"]; got != OutcomeVerified {
+	if got := lastFinished(t, a)["outcome"]; got != OutcomeChecked {
 		t.Fatalf("outcome %v", got)
 	}
 }
