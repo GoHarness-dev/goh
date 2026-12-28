@@ -1,16 +1,16 @@
 {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Terminal coding assistant with tools, sessions, MCP and LSP",
     "homepage": "https://github.com/Sanidhya14321/goh",
     "license": "Apache-2.0",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/Sanidhya14321/goh/releases/download/v1.1.0/goh-windows-amd64.exe#/goh.exe",
-            "hash": "411edbfbee9fd5c63206fb1ac99856fe3e9a06cd3042f973c57f5ce30296f5b7"
+            "url": "https://github.com/Sanidhya14321/goh/releases/download/v1.2.0/goh-windows-amd64.exe#/goh.exe",
+            "hash": "855a2c4be4b816233f477fb426c614c006a08bbbbb4c230838b6c099045dbda4"
         },
         "arm64": {
-            "url": "https://github.com/Sanidhya14321/goh/releases/download/v1.1.0/goh-windows-arm64.exe#/goh.exe",
-            "hash": "78a3be266fd8cf121fd2cb4b21b57fd18a760b14f70bfc387bec92ed4adc090e"
+            "url": "https://github.com/Sanidhya14321/goh/releases/download/v1.2.0/goh-windows-arm64.exe#/goh.exe",
+            "hash": "caa02407a7795d3c8047ffa01d33e93f592e4b6099acdd0edc6cddd8dca27c1d"
         }
     },
     "bin": "goh.exe",
