@@ -15,6 +15,10 @@ No benchmark round or live inference for these. The logs of the 28 readable task
 - **Summaries from the original results.** `TestSummaryReadsOriginalResults` failed before the change. In 9 of 12 logged
   summaries the original text fitted by the provider's token counts with 10% to spare; goh's own estimate, 15% on the high
   side, accepts about 7. The others, and a request refused with status 413, still use the receipts.
+- **A summary when cleared results are read again.** `TestRepeatedReadsOfMaskedResultsGetASummary`: the four cases that ask
+  for a summary failed before the change; one look back, other files, files edited since and too few requests keep plain
+  masking, and so does a failed summary. Replayed on the 29 logged compactions, the rule holds in 13, all in the three runs
+  with repeated masking. Not shown: that such a run then finishes.
 
 ## Unreleased: fixes from the 27B logs
 

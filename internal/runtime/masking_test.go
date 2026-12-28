@@ -167,3 +167,68 @@ func TestMaskingMeasurement(t *testing.T) {
 		t.Logf("masking=%v before=%d after=%d summarizer_calls=%d summarizer_input=%d", mask, before, estimate(a.modelHistory(), nil), map[bool]int{true: 1, false: 0}[m.seen != nil], sent)
 	}
 }
+
+// Masking alone would clear the same files again and again: a model that went
+// back to what was cleared gets a summary of what it has read.
+func TestRepeatedReadsOfMaskedResultsGetASummary(t *testing.T) {
+	read := func(a *Agent, tool, args string) {
+		call := core.Call{ID: ID(), Type: "function"}
+		call.Function.Name, call.Function.Arguments = tool, args
+		a.History = append(a.History, core.Message{Role: "assistant", ToolCalls: []core.Call{call}},
+			core.Message{Role: "tool", ToolCallID: call.ID, Content: strings.Repeat("a", 5000)})
+	}
+	file := func(name string) string { return `{"path":"` + name + `"}` }
+	shell := func(command string) string { return `{"command":"` + command + `"}` }
+	good := core.Reply{Message: core.Message{Role: "assistant", Content: "The parser reads rows in order."}, Finish: "stop"}
+	for name, tc := range map[string]struct {
+		later   [][2]string // calls after the first masking
+		left    int         // requests left
+		reply   core.Reply
+		err     error
+		asked   int
+		summary bool
+	}{
+		"same file":         {[][2]string{{"read_file", file("a.go")}, {"read_file", file("./a.go")}}, 50, good, nil, 1, true},
+		"through the shell": {[][2]string{{"shell", shell("cd . && sed -n '1,9p' a.go")}, {"shell", shell("cat b.go | head")}}, 50, good, nil, 1, true},
+		"one look back":     {[][2]string{{"read_file", file("a.go")}, {"read_file", file("new.go")}}, 50, good, nil, 0, false},
+		"other files":       {[][2]string{{"read_file", file("new.go")}, {"shell", shell("python3 a.go; python3 b.go")}}, 50, good, nil, 0, false},
+		"changed since": {[][2]string{{"edit_file", `{"path":"a.go","old_text":"x","new_text":"y"}`}, {"read_file", file("a.go")},
+			{"read_file", file("a.go")}}, 50, good, nil, 0, false},
+		"few requests left": {[][2]string{{"read_file", file("a.go")}, {"read_file", file("a.go")}}, 2, good, nil, 0, false},
+		"summary fails":     {[][2]string{{"read_file", file("a.go")}, {"read_file", file("a.go")}}, 50, core.Reply{}, &provider.HTTPError{Status: 400}, 1, false},
+		"no summary":        {[][2]string{{"read_file", file("a.go")}, {"read_file", file("a.go")}}, 50, core.Reply{Finish: "stop"}, nil, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := contextAgent(t)
+			a.Config.MaxTurns = tc.left
+			a.History = append(a.History, core.Message{Role: "user", Content: "fix the parser"})
+			asked := 0
+			a.Provider = modelFunc(func(context.Context, []core.Message, []core.Tool, func(string)) (core.Reply, error) {
+				asked++
+				return tc.reply, tc.err
+			})
+			// Read twice before anything was cleared: no reason for a summary.
+			for _, f := range []string{"a.go", "a.go", "b.go", "c.go", "d.go", "e.go"} {
+				read(a, "read_file", file(f))
+			}
+			if e := a.compact(context.Background(), nil); e != nil || asked != 0 {
+				t.Fatal(e, asked)
+			}
+			for _, c := range tc.later {
+				read(a, c[0], c[1])
+			}
+			for _, f := range []string{"f.go", "g.go"} {
+				read(a, "read_file", file(f))
+			}
+			if e := a.compact(context.Background(), nil); e != nil {
+				t.Fatal(e)
+			}
+			if got := strings.Contains(a.History[1].Content, "The parser reads rows in order."); asked != tc.asked || got != tc.summary {
+				t.Fatalf("asked %d times, summary %v", asked, got)
+			}
+			if !tc.summary && !strings.HasPrefix(a.History[3].Content, maskPrefix) {
+				t.Fatal("the history was not masked")
+			}
+		})
+	}
+}

@@ -160,6 +160,7 @@ type Agent struct {
 	bytesPerToken     float64
 	anchor            tokenAnchor
 	counted           tokenAnchor // the history up to the last reply, as the provider counted it
+	maskedTo          int         // the length of the history when results in it were last masked
 	capAdapts         int
 	verifyFailed      bool
 	completionChecked bool
@@ -1627,7 +1628,7 @@ func (a *Agent) requestCeiling() int {
 	return available
 }
 
-func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force bool) error {
+func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force bool) (err error) {
 	used := a.estimate(a.modelHistory(), defs)
 	available := a.requestCeiling()
 	if !force && used < available && used < a.Config.ContextWindow*a.Config.CompactAt()/100 {
@@ -1685,13 +1686,21 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 			if e := a.Store.Append("context_compacted", d); e != nil {
 				return e
 			}
-			a.History, a.counted = view, tokenAnchor{}
+			a.History, a.counted, a.maskedTo = view, tokenAnchor{}, len(view)
 			a.event("context_compacted", map[string]any{"before": used, "after": size, "manual": false, "method": "large_result_excerpt", "shrunk": shrunk})
 			return nil
 		}
 		return fmt.Errorf("%w: the context window of %d tokens is too small for this request (up to %d tokens, %d free beside the reply). If the model supports more, raise its context window under /providers or as context_window in the config; otherwise send less text", errContextBudget, a.Config.ContextWindow, used, available)
 	}
 
+	// When masking is enough but a summary is worth more, the masked history
+	// is used only if no summary comes of it.
+	var maskOnly func() error
+	defer func() {
+		if err != nil && maskOnly != nil && ctx.Err() == nil {
+			err = maskOnly()
+		}
+	}()
 	masking := !force && (a.Config.CompactionMasking == nil || *a.Config.CompactionMasking)
 	view := a.History
 	if masking {
@@ -1734,19 +1743,25 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 			// path: a summary cannot shrink the preserved groups further.
 			headroom := size < a.Config.ContextWindow/2 || method != "observation_masking" || a.requestsLeft() < 2 // no request left for a summary
 			if size < available && headroom {
-				d := session.Compaction{Messages: view, Before: used, After: size, Estimator: "UTF-8 bytes (conservative)", Method: method}
-				if e := d.SealReceipt(nil); e != nil {
-					return e
+				apply := func() error {
+					d := session.Compaction{Messages: view, Before: used, After: size, Estimator: "UTF-8 bytes (conservative)", Method: method}
+					if e := d.SealReceipt(nil); e != nil {
+						return e
+					}
+					if e := ctx.Err(); e != nil {
+						return e
+					}
+					if e := a.Store.Append("context_compacted", d); e != nil {
+						return e
+					}
+					a.History, a.counted, a.maskedTo = view, tokenAnchor{}, len(view)
+					a.event("context_compacted", map[string]any{"before": used, "after": size, "manual": false, "method": method, "masked": masked})
+					return nil
 				}
-				if e := ctx.Err(); e != nil {
-					return e
+				if a.requestsLeft() < 3 || !a.readsMaskedAgain() {
+					return apply()
 				}
-				if e := a.Store.Append("context_compacted", d); e != nil {
-					return e
-				}
-				a.History, a.counted = view, tokenAnchor{}
-				a.event("context_compacted", map[string]any{"before": used, "after": size, "manual": false, "method": method, "masked": masked})
-				return nil
+				maskOnly = apply
 			}
 		}
 	}
@@ -1777,7 +1792,7 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 		// only say that something was read.
 		req, e := a.summaryRequest(config, instructions, a.History[1:1+len(sourceHistory)])
 		original := e == nil && masking
-		if e != nil && masking {
+		if e != nil && masking && maskOnly == nil {
 			req, e = a.summaryRequest(config, instructions, sourceHistory)
 		}
 		if e != nil {
@@ -1785,7 +1800,7 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 		}
 		reply, e := a.completeWithFailover(ctx, "compaction", summaryModel, summaryConfig, req, nil, nil)
 		var refused *provider.HTTPError
-		if original && errors.As(e, &refused) && refused.TooLarge() && a.requestsLeft() >= 2 {
+		if original && maskOnly == nil && errors.As(e, &refused) && refused.TooLarge() && a.requestsLeft() >= 2 {
 			if req, e = a.summaryRequest(config, instructions, sourceHistory); e != nil {
 				return e
 			}
@@ -1796,7 +1811,7 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 		}
 		if len(reply.Message.ToolCalls) == 0 && isSummary(reply.Message.Content) {
 			summary = reply.Message.Content
-		} else if force {
+		} else if force || maskOnly != nil {
 			return errors.New("the model did not write a summary; the conversation is unchanged")
 		}
 	}
@@ -1876,7 +1891,7 @@ func (a *Agent) compactWithMode(ctx context.Context, defs []core.Tool, force boo
 	if e := a.Store.Append("context_compacted", d); e != nil {
 		return e
 	}
-	a.History, a.counted = next, tokenAnchor{}
+	a.History, a.counted, a.maskedTo = next, tokenAnchor{}, 0
 	a.event("context_compacted", map[string]any{"before": used, "after": nextSize, "manual": force, "method": method})
 	return nil
 }
