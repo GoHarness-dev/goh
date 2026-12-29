@@ -73,6 +73,10 @@ func (m *model) statusLine() string {
 		}
 		label := m.act.label(model)
 		switch {
+		case m.cancelling && m.quitAfterRun:
+			label = "Cancelling, then exiting"
+		case m.cancelling:
+			label = "Cancelling"
 		case m.pending != nil:
 			label = "Waiting for your approval"
 		case m.question != nil:
@@ -82,9 +86,9 @@ func (m *model) statusLine() string {
 		if !m.runStarted.IsZero() {
 			elapsed = time.Since(m.runStarted).Milliseconds()
 		}
-		head := spinFrames[m.spinFrame%len(spinFrames)] + " " + label
-		if m.pending != nil || m.question != nil {
-			head = "● " + label
+		head := spinner(m.spinFrame) + " " + label
+		if !m.cancelling && (m.pending != nil || m.question != nil) {
+			head = pulseFrames[m.spinFrame%len(pulseFrames)] + " " + label
 		}
 		parts = append(parts, head)
 		if !m.runStarted.IsZero() {
@@ -96,7 +100,14 @@ func (m *model) statusLine() string {
 		// A notice raised during the run (a provider retry, a full queue)
 		// shows beside the spinner instead of being hidden by it.
 		if m.status != "" && m.status != "running" {
-			parts = append(parts, Safe(oneLine(m.status, 120)))
+			notice := m.status
+			if m.retry != nil && notice == retryStatus(*m.retry) {
+				// Count the wait down instead of repeating its full length.
+				left := *m.retry
+				left.DelayMS = max(0, left.DelayMS-time.Since(m.retrySince).Milliseconds())
+				notice = retryStatus(left)
+			}
+			parts = append(parts, Safe(oneLine(notice, 120)))
 		}
 	} else if m.status != "" {
 		parts = append(parts, Safe(oneLine(m.status, 200)))

@@ -8,6 +8,16 @@ for open gaps see [STATUS.md](STATUS.md).
 Unless an entry says otherwise, local runs are on macOS ARM64 (Apple M5 Pro) with the Go version
 pinned in `go.mod` at the time, and live inference used loopback fixtures.
 
+## Unreleased: terminal states and motion
+
+- `live_keys_test.go` has one test per gap. `TestEveryRuntimeEventIsHandled` reads the event names from `internal/runtime`
+  and fails on one the terminal neither shows nor lists as deliberately quiet; `TestEveryPaletteCommandHasAHandler` runs
+  every palette command.
+- By hand in pseudo-terminals (macOS, scripted model): approval opening mid-word, Esc and `Ctrl+D` during a shell command,
+  commands and shortcuts during a run, a 50x14 terminal. The motion costs about 1 KB/s of terminal output.
+- `test_tui.py` now reads the terminal while it waits for the journal: an unread terminal blocks goh once its buffer is full.
+- Not tried: a live model, Windows, a screen reader.
+
 ## Unreleased: Ollama that is off or empty
 
 - `TestStartOllama`, `TestStartOllamaReportsWhyItStopped` and `TestPullModel` use a stand-in program and server.

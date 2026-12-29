@@ -24,22 +24,20 @@ type progressScreen struct {
 	title, backdrop string
 	cancel          context.CancelFunc
 	run             func() error
-	detail          func() string // read twice a second and shown after the title; may be nil
+	detail          func() string // read on every frame and shown after the title; may be nil
 	err             error
 	cancelled       bool
 	width, height   int
+	frame           int
 }
 
 func (p *progressScreen) Init() tea.Cmd {
 	run := func() tea.Msg { return progressDone{p.run()} }
-	if p.detail == nil {
-		return run
-	}
 	return tea.Batch(run, progressRefresh())
 }
 
 func progressRefresh() tea.Cmd {
-	return tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg { return progressTick{} })
+	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return progressTick{} })
 }
 
 func (p *progressScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -47,6 +45,7 @@ func (p *progressScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = v.Width, v.Height
 	case progressTick:
+		p.frame++
 		return p, progressRefresh()
 	case progressDone:
 		p.err = v.err
@@ -70,13 +69,13 @@ func (p *progressScreen) View() tea.View {
 	boxWidth := min(76, max(1, width-4))
 	left := max(0, (width-boxWidth)/2)
 	padding := strings.Repeat(" ", left)
-	status := "  " + p.title + " …"
+	status := "  " + spinner(p.frame) + " " + p.title + " …"
 	if p.detail != nil {
 		status += " " + Safe(p.detail())
 	}
 	hint := "  Esc cancel"
 	if p.cancelled {
-		status, hint = "  Cancelling …", "  "
+		status, hint = "  "+spinner(p.frame)+" Cancelling …", "  "
 	}
 	top := max(0, height/2-2)
 	rows := make([]string, top)

@@ -51,6 +51,9 @@ var paletteEntries = []paletteEntry{
 }
 
 func (m *model) allPaletteEntries() []paletteEntry {
+	if m.active {
+		return liveEntries
+	}
 	entries := append([]paletteEntry(nil), paletteEntries...)
 	if m.a == nil {
 		return entries
