@@ -346,6 +346,21 @@ Why the 21 failed tasks with readable logs failed:
   - goh refused to write a scratch file outside the project 14 times, in 12 of the 28 runs. Each refusal costs a request.
 - 2 of 16 summaries still said that contents were missing, against 8 of 11 in the run before.
 
+**A third batch, 56 tasks drawn at random** (29 December 2026, goh `94e6b5c`, the code of 1.3.0; same model and benchmark settings). 28 come from the
+readable tasks and 28 from the scored-only ones:
+
+| | Tasks | Score | Passed | Tokens per task, in / out | Cost per 100 tasks | Time per task |
+|---|---|---|---|---|---|---|
+| Logs read | 28 | 60.9% | 9 | 220,290 / 15,258 | $1.31 | 430 s |
+| Scored only | 26 of 28 | 70.2% | 13 | 200,144 / 12,680 | $1.13 | 356 s |
+| All | 54 of 56 | 65.3% (about 56 to 74) | 22 | 210,590 / 14,016 | $1.23 | 394 s |
+
+- 262 and 264 have no score: their checker needs Docker, and these runs use Apple's `container`. Counted as 0, the average is 63.0%.
+- 18 of the tasks had run before with this model: 66.3% now, 61.9% before. The difference, +4.4 points (95% about -5 to +14), is not shown to be real.
+- Times are not comparable with the runs above: part of the model was kept off the GPU to leave memory for other programs, so it wrote about 57
+  tokens/s instead of 89. Three tasks reached the time limit (111, 154 and the unscored 264); no earlier Qwen 4 run did.
+- `checked` still says little: 31 runs ended so, 10 passed.
+
 ## Running
 
 **PawBench.** `bench/pawbench/run.py` runs [PawBench](https://github.com/agentscope-ai/PawBench) (150 tasks) with goh, using an
