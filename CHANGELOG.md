@@ -4,7 +4,10 @@ GoHarness releases, newest first. Dates are commit dates.
 Each entry lists user-visible changes; evidence for each is in
 [VERIFICATION.md](docs/development/VERIFICATION.md).
 
-## Unreleased
+## 1.3.0 — 2026-12-29
+
+The terminal app answers every key, event and state while goh works, and shows that it is working.
+Nothing changes for scripts, the local API or saved sessions.
 
 **Terminal app: every state has an answer**
 - **Fixed:** a letter typed into the draft could answer an approval that opened at that moment (`y` allowed the command, Enter answered a question). Keys count as an answer only after a short pause in typing.

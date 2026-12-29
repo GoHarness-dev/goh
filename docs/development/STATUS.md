@@ -1,8 +1,8 @@
 # Project status
 
-*Last reviewed: 28 December 2026 · latest release `v1.2.0` ([changelog](../../CHANGELOG.md)).*
+*Last reviewed: 29 December 2026 · latest release `v1.3.0` ([changelog](../../CHANGELOG.md)).*
 
-GoHarness 1.2.0 is the latest stable release (1.0.0 was the first). Every milestone passes the gates in
+GoHarness 1.3.0 is the latest stable release (1.0.0 was the first). Every milestone passes the gates in
 [TESTING.md](TESTING.md); per-release evidence is in [VERIFICATION.md](VERIFICATION.md). This page
 lists only what is **not** done or **not** verified, so it stays short.
 
