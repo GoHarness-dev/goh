@@ -101,6 +101,12 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                     try: output.extend(os.read(master, 65536))
                     except OSError: break
             raise AssertionError(f'{case}: missing reply {needle!r}; output tail={bytes(output[-1800:])!r}')
+        def drain(seconds=.02):
+            # A waiting test must keep reading: the status line moves during a
+            # run, and a terminal nobody reads blocks the application.
+            if select.select([master], [], [], seconds)[0]:
+                try: output.extend(os.read(master, 65536))
+                except OSError: pass
         try:
             for attempt in range(100):
                 if fixture.poll() is not None:
@@ -184,7 +190,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                                     assert not envelope.get('error') and result['structured_output']=={'ok':True},result
                                     found=True
                         if found: break
-                        time.sleep(.02)
+                        drain()
                     assert found,'typed task result not recorded'
                 elif case=='queued_prompt':
                     time.sleep(.6)  # the first run is active (reply delayed 2.5 s)
@@ -200,7 +206,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                         prompts=[r['data']['content'] for r in records if r['data'].get('role')=='user']
                         replies=[r['data'].get('content','') for r in records if r['data'].get('role')=='assistant']
                         if len(prompts)==2 and any('Second reply.' in x for x in replies): break
-                        time.sleep(.02)
+                        drain()
                     assert prompts==['Exercise the fixture','Second prompt'],prompts
                     assert any('Second reply.' in x for x in replies),replies
                 elif case=='steer_prompt':
@@ -214,7 +220,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                         records=[r for j in (root/case).glob('*.jsonl') for r in live_records(j) if r['type']=='message']
                         roles=[(r['data'].get('role'),r['data'].get('content','')) for r in records]
                         if any('Steered reply.' in c for _,c in roles): break
-                        time.sleep(.02)
+                        drain()
                     users=[c for role,c in roles if role=='user']
                     assert users==['Exercise the fixture','use the v2 API'],users
                     at=[i for i,(role,c) in enumerate(roles) if c=='use the v2 API'][0]
@@ -227,7 +233,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                     for attempt in range(250):
                         models=[r['data'].get('model') for j in (root/case).glob('*.jsonl') for r in live_records(j) if r['type']=='run_started']
                         if models: break
-                        time.sleep(.02)
+                        drain()
                     assert models and models[-1]=='scripted-large', models
                 elif case=='user_shell':
                     wait_for(b'pty-shell-42')
@@ -235,7 +241,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                     for attempt in range(250):
                         records=[r for j in (root/case).glob('*.jsonl') for r in live_records(j)]
                         if any(r['type']=='run_finished' for r in records): break
-                        time.sleep(.02)
+                        drain()
                     assert any(r['type']=='permission' and r['data'].get('source')=='user_typed' for r in records),'typed approval not journaled'
                     assert any(r['type']=='tool_result' for r in records),'shell result not journaled'
                     assert not any(r['type']=='message' and r['data'].get('role')=='assistant' and r['data'].get('content') for r in records),'a model reply was requested'
@@ -265,7 +271,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                     for attempt in range(250):
                         settled=any(r['type']=='run_finished' for j in (outside_sessions/case).glob('*.jsonl') for r in live_records(j))
                         if settled: break
-                        time.sleep(.02)
+                        drain()
                     assert settled,'run did not finish'
                     time.sleep(.3)
                     assert target.read_text()=='made in turn one'
@@ -288,7 +294,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                     for attempt in range(250):
                         settled=any(r['type']=='run_finished' for j in (outside_sessions/case).glob('*.jsonl') for r in live_records(j))
                         if settled: break
-                        time.sleep(.02)
+                        drain()
                     assert settled,'run did not finish'
                     time.sleep(.3)
                     assert target.read_text()=='made in turn one'
@@ -311,7 +317,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                     if case=='formatter_cancellation':
                         deadline=time.monotonic()+5
                         while not (root/'formatter-pid').exists() and time.monotonic()<deadline:
-                            time.sleep(.02)
+                            drain()
                         assert (root/'formatter-pid').exists(),'formatter never started'
                         os.write(master,b'\x03')
                         wait_for(b'cancelled')
@@ -335,7 +341,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                         wait_for('subagent ▸ shell'.encode())
                         for attempt in range(250):
                             if (root/'child-pid').exists(): break
-                            time.sleep(.02)
+                            drain()
                         assert (root/'child-pid').exists(),'child shell never executed'
                         os.write(master,b'\x03')
                         wait_for(b'cancelled')
@@ -385,7 +391,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                             records = live_records(journals[0])
                             if any(r['type']=='run_finished' and r['data'].get('operation')=='compact' and r['data']['status']=='completed' for r in records):
                                 finished=True; break
-                        time.sleep(.02)
+                        drain()
                     assert finished, 'manual compaction did not finish durably'
                     time.sleep(.05)
                 elif case == 'plan_exit':
@@ -397,7 +403,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                     for attempt in range(250):
                         starts=[r['data'].get('agent_mode') for j in (root/case).glob('*.jsonl') for r in live_records(j) if r['type']=='run_started']
                         if starts: break
-                        time.sleep(.02)
+                        drain()
                     assert starts and starts[0]=='plan', starts
                     sessions=list((root/case).glob('*.jsonl'))
                     assert len(sessions)==1, 'handoff must continue the same session'
@@ -408,7 +414,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                     wait_reply('Background job started')
                     for attempt in range(250):
                         if (root/'job.pid').exists() and (root/'job.pid').read_text().strip(): break
-                        time.sleep(.02)
+                        drain()
                     job_pid=int((root/'job.pid').read_text())
                     os.kill(job_pid, 0)  # running while the chat is open
                 elif case == 'edit_approval':
@@ -473,7 +479,7 @@ with tempfile.TemporaryDirectory(prefix='harness-tui-') as temporary, tempfile.T
                 for attempt in range(250):
                     try: os.kill(job_pid, 0)
                     except ProcessLookupError: break
-                    time.sleep(.02)
+                    drain()
                 else:
                     raise AssertionError('background job outlived GoHarness')
             if case != 'termination' and code != 0:

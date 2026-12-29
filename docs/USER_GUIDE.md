@@ -203,7 +203,13 @@ model list goes back to the picker, and a failed step is explained there.
 
 - **Enter** sends; **Alt+Enter** or **Ctrl+J** adds a line. Multi-line paste is supported.
 - During a run, Enter queues up to five prompts, sent in order after the run completes. If the run
-  fails, is cancelled or stops for input, queued prompts return to the composer.
+  fails, is cancelled or stops for input, they stay queued: Enter on an empty composer sends the
+  next, ↑ takes the newest back to edit.
+- During a run, scrolling, `Ctrl+B`, `@` files, Tab completion and `/find`, `/thinking`, `/details`,
+  `/timestamps` and `/sidebar` work. Other commands and shortcuts say that they wait for the run.
+- An approval or question that opens while you type takes no keys as its answer until you pause for
+  a moment; what you type goes on into the draft.
+- `Ctrl+D` during a run cancels it and exits once it has stopped.
 - During a run, `/steer TEXT` and Enter sends TEXT into that run instead: it reaches the model before
   its next request (after the current tool calls finish) and is saved in the session like any message.
   It also works while attached to `goh serve`.
@@ -214,7 +220,8 @@ model list goes back to the picker, and a failed step is explained there.
   the footer shows the current one.
 - While a run is active, the status line says what it is doing: "Waiting for gpt-6.2-sol · 4s",
   "Thinking", "Writing web/index.html · 1.8k tokens (42/s)", "Running npm test · 12s", with the
-  run's total time and its step and tool counts.
+  run's total time and its step and tool counts. A light moves along it while goh works; `NO_COLOR=1`
+  leaves only the spinner.
 - **Ctrl+X E** or `/editor` edits the draft in `$VISUAL`/`$EDITOR`. No shell is invoked; empty
   saves or editor errors keep the original draft.
 

@@ -22,6 +22,7 @@ type activity struct {
 	steps  int       // model requests in this run
 	limit  int       // the most it may make; 0 when unknown (an older server)
 	tools  int       // tools started in this run
+	open   int       // tools running now (reads run side by side)
 }
 
 // track updates the activity from a run event.
@@ -43,7 +44,7 @@ func (a *activity) track(e core.Event) {
 		}
 		json.Unmarshal(b, &d)
 		a.steps, a.limit = max(a.steps+1, d.Requests), d.Max // resends and summaries count, too
-		a.tool, a.target, a.chars = "", "", 0
+		a.tool, a.target, a.chars, a.open = "", "", 0, 0
 		a.phase, a.since = "waiting", now
 	case "reasoning_updated":
 		set("thinking")
@@ -67,10 +68,13 @@ func (a *activity) track(e core.Event) {
 		}
 		json.Unmarshal(b, &d)
 		a.tools++
+		a.open++
 		a.phase, a.since = "running", now
 		a.tool, a.target, a.chars = Safe(d.Name), Safe(oneLine(toolArgumentText(d.Arguments), 60)), 0
 	case "tool_finished":
-		a.phase = ""
+		if a.open = max(0, a.open-1); a.open == 0 {
+			a.phase = ""
+		}
 	case "run_finished":
 		*a = activity{}
 	}
@@ -113,6 +117,9 @@ func (a *activity) label(model string) string {
 		}
 		return label
 	case "running":
+		if a.open > 1 {
+			return fmt.Sprintf("Running %d tools", a.open) + elapsed
+		}
 		if a.tool == "shell" || a.tool == "job_start" {
 			return "Running " + a.target + elapsed
 		}

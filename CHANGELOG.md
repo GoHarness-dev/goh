@@ -4,6 +4,19 @@ GoHarness releases, newest first. Dates are commit dates.
 Each entry lists user-visible changes; evidence for each is in
 [VERIFICATION.md](docs/development/VERIFICATION.md).
 
+## Unreleased
+
+**Terminal app: every state has an answer**
+- **Fixed:** a letter typed into the draft could answer an approval that opened at that moment (`y` allowed the command, Enter answered a question). Keys count as an answer only after a short pause in typing.
+- **Fixed:** an approval of a subagent that had run out of time stayed on screen. A half-typed denial reason carried over to the next approval.
+- `Esc` and `Ctrl+C` show "Cancelling" at once, and a cancelled run no longer ends with `[error] context canceled`. `Ctrl+D` during a run exits once the run has stopped, as its hint said; before, it only cancelled.
+- During a run, `/find`, `/thinking`, `/details`, `/timestamps`, `/sidebar`, `@` files, Tab completion and the scroll and sidebar shortcuts work. Shortcuts that must wait say so; before, they did nothing.
+- The status line moves while goh works, the current task turns, and a provider wait counts down. Loading, testing and download screens have a spinner. Nothing moves while goh is idle.
+- Shown now, ignored before: interrupted tools that need a look, failed hooks, a switch to another model, attached files, mentioned subagents, delivered `/steer` messages and a failed project snapshot.
+- Files read side by side show "Running 3 tools" until the last one ends.
+- Small terminals show "Press Ctrl+C again to exit", held prompts and that they are scrolled up.
+- A paste goes into a denial reason, and no longer into the hidden draft during `/find`. A command typed after a rejected API key no longer clears the conversation. `/steer` with nothing running keeps the text as a message.
+
 ## 1.2.0 — 2026-12-28
 
 goh is more honest about what it tested, gets further with small local models, and sets up Ollama for you.

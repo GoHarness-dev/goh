@@ -82,8 +82,9 @@ func (m *model) findKey(key string) (tea.Model, tea.Cmd) {
 	case "esc", "ctrl+c":
 		m.find = nil
 		m.scrollOffset = 0
-		if !m.active {
-			m.status = "ready"
+		m.status = "ready"
+		if m.active {
+			m.status = "running"
 		}
 	case "up", "shift+enter":
 		if len(f.matches) > 0 {
@@ -105,8 +106,8 @@ func (m *model) findKey(key string) (tea.Model, tea.Cmd) {
 // transcript so /find can reach them. At most 20 are listed; the rest are
 // counted.
 func (m *model) addEarlierMatches(query, needle string) {
-	if m.a == nil || m.a.Store == nil {
-		return
+	if m.a == nil || m.a.Store == nil || m.active {
+		return // during a run its output is being written where the list would go
 	}
 	shown := m.displayLog()
 	var found []string

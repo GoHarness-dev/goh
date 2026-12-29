@@ -15,7 +15,6 @@ func (m *model) addReasoning(text string) {
 	if m.reasoning.Len()+len(text) <= maxReasoning {
 		m.reasoning.WriteString(Safe(text))
 	}
-	m.status = "Thinking…"
 }
 
 // flushReasoning writes buffered reasoning to the log as marked, dimmed

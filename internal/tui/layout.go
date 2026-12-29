@@ -193,7 +193,7 @@ func (m *model) View() tea.View {
 		case m.active:
 			draft = "Working… type to queue a follow-up"
 		case len(m.queue) > 0 && m.queueHeld != "":
-			draft = fmt.Sprintf("%d queued prompt(s) held: Enter sends the next · ↑ edits the newest", len(m.queue))
+			draft = m.heldHint()
 		}
 		if m.blocked != "" {
 			_, step := m.setupStep()
@@ -234,7 +234,11 @@ func (m *model) View() tea.View {
 	}
 	if !home {
 		// What is happening now sits where the eye is: just above the input.
-		promptRows = append(promptRows, cell(m.statusLine(), promptWidth, statusColor(m), background))
+		status := cell(m.statusLine(), promptWidth, statusColor(m), background)
+		if m.active && m.pending == nil && m.question == nil {
+			status = shimmer(m.statusLine(), promptWidth, blue, background, m.spinFrame)
+		}
+		promptRows = append(promptRows, status)
 	}
 	draftColor := foreground
 	if placeholder {
@@ -263,15 +267,8 @@ func (m *model) View() tea.View {
 		}
 		controls = "Enter " + step + "  " + palette + "  /providers  /settings  Ctrl+D exit"
 	}
-	if m.scrollOffset > 0 && m.pending == nil && m.question == nil {
-		// Without this a reader cannot tell that newer output is below.
-		controls = "↑ Scrolled up · PgDn or wheel for newer"
-		if !m.active {
-			controls += " · Esc jump to latest"
-		}
-	}
-	if !m.lastInterrupt.IsZero() && time.Since(m.lastInterrupt) < 2*time.Second {
-		controls = "Press Ctrl+C again to exit"
+	if urgent := m.urgentHint(); urgent != "" {
+		controls = urgent
 	}
 	promptRows = append(promptRows, cell("   ", 3, muted, background)+keyHints(controls, promptWidth-3))
 
@@ -433,6 +430,26 @@ func (m *model) View() tea.View {
 	}
 	rows = append(rows, footer)
 	return canvas(rows, width, height)
+}
+
+// urgentHint replaces the usual key hints, in both layouts: what the reader
+// must know right now. "" keeps the usual hints.
+func (m *model) urgentHint() string {
+	switch {
+	case !m.lastInterrupt.IsZero() && time.Since(m.lastInterrupt) < 2*time.Second:
+		return "Press Ctrl+C again to exit"
+	case m.scrollOffset > 0 && m.pending == nil && m.question == nil && m.find == nil:
+		// Without this a reader cannot tell that newer output is below.
+		if m.active {
+			return "↑ Scrolled up · PgDn or wheel for newer"
+		}
+		return "↑ Scrolled up · PgDn or wheel for newer · Esc jump to latest"
+	}
+	return ""
+}
+
+func (m *model) heldHint() string {
+	return fmt.Sprintf("%d queued prompt(s) held: Enter sends the next · ↑ edits the newest", len(m.queue))
 }
 
 // wrapReview wraps an approval preview or question once per text and width.
@@ -605,6 +622,9 @@ func (m *model) sidebar(sessionID, modelName string) []string {
 				mark = "✓ "
 			case "in_progress":
 				mark = "◐ "
+				if m.active {
+					mark = taskFrames[m.spinFrame/2%len(taskFrames)] + " "
+				}
 			}
 			rows = append(rows, mark+todo.Content)
 		}

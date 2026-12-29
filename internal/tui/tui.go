@@ -50,6 +50,10 @@ type mcpPromptsMsg struct {
 	err  error
 }
 
+// promptWithdrawnMsg says that nobody waits for a prompt's answer any more:
+// its run was cancelled or ran out of time. response is the prompt's channel.
+type promptWithdrawnMsg struct{ response any }
+
 type doneMsg struct {
 	status string
 	err    error
@@ -72,6 +76,17 @@ type model struct {
 	// request ("r"); denyReason is the text so far.
 	denying    bool
 	denyReason string
+	// typedAt is when text was last typed into the composer during a run. A
+	// prompt that opens mid-sentence must not take the next letter as its
+	// answer ("y" allows a command).
+	typedAt time.Time
+	// cancelling is set from the cancel key until the run has ended.
+	cancelling bool
+	// quitAfterRun is set by Ctrl+D during a run: exit once it has ended.
+	quitAfterRun bool
+	// retry is the provider wait being counted down, from retrySince.
+	retry      *core.RetryNotice
+	retrySince time.Time
 	// reviewHeight is how many rows the last render gave a review body.
 	reviewHeight int
 	// reviewSeen is how many rows of the review body, from the top, have
@@ -215,7 +230,7 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 		if m.active && m.runStarted.IsZero() {
 			m.runStarted = time.Now()
 		} else if !m.active {
-			m.runStarted = time.Time{}
+			m.runStarted, m.cancelling, m.retry = time.Time{}, false, nil
 		}
 		if m.active && !m.ticking {
 			m.ticking = true
@@ -299,7 +314,7 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 		}
 		if v.Type == "provider_retry" {
 			if n, ok := v.Data.(core.RetryNotice); ok {
-				m.status = retryStatus(n)
+				m.status, m.retry, m.retrySince = retryStatus(n), &n, time.Now()
 			}
 		}
 		if v.Type == "session_titled" {
@@ -420,12 +435,15 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 			b, _ := json.Marshal(v.Data)
 			var d struct{ Message string }
 			json.Unmarshal(b, &d)
-			m.log += "\n[error] " + Safe(d.Message) + "\n"
+			if !m.ownCancel(d.Message) {
+				m.log += "\n[error] " + Safe(d.Message) + "\n"
+			}
 		case "going_in_circles":
 			m.log += runEventLine(v)
 			m.status = circlesNotice
 		case "subagent_started", "subagent_finished", "tool_updated", "context_compacted", "command_expanded", "images_attached",
-			"finishing", "completion_check", "verification_started", "verification":
+			"finishing", "completion_check", "verification_started", "verification",
+			"recovery_required", "hook", "model_escalated", "steering_delivered", "files_attached", "agents_mentioned", "project_snapshot_failed":
 			m.log += runEventLine(v)
 		case "skill_diagnostics":
 			// Readable once per session; details stay in /status.
@@ -537,8 +555,16 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 		m.reviewOffset, m.reviewSeen, m.reviewWidth = 0, 0, 0
 		m.question.focusFreeText(m)
 		return m, m.wait()
+	case promptWithdrawnMsg:
+		if m.pending != nil && any(m.pending.response) == v.response {
+			m.pending, m.denying, m.denyReason = nil, false, ""
+		}
+		if m.question != nil && any(m.question.message.response) == v.response {
+			m.question = nil
+		}
+		return m, m.wait()
 	case permissionMsg:
-		m.pending = &v
+		m.pending, m.denying, m.denyReason = &v, false, ""
 		m.reviewOffset, m.reviewSeen, m.reviewWidth = 0, 0, 0
 		return m, m.wait()
 	case queuedSubmitMsg:
@@ -557,7 +583,7 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 		}
 		if v.err != nil {
 			// Usually the run's own error event has shown it already.
-			if text := Safe(v.err.Error()); !strings.Contains(m.log[max(0, len(m.log)-len(text)-4096):], "[error] "+text) {
+			if text := Safe(v.err.Error()); !m.ownCancel(text) && !strings.Contains(m.log[max(0, len(m.log)-len(text)-4096):], "[error] "+text) {
 				m.log += "\n" + text + "\n"
 			}
 			var httpErr *provider.HTTPError
@@ -577,6 +603,9 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 					m.log += "Provider rate limit reached. Wait and retry, or switch model or provider with /models or /providers.\n"
 				}
 			}
+		}
+		if m.quitAfterRun {
+			return m, tea.Quit
 		}
 		return m, m.afterRun(v)
 	case mcpSignInMsg:
@@ -633,13 +662,21 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 		if m.question != nil && m.question.custom {
 			if len(m.question.text)+len(v.Content) <= 4096 {
 				m.question.text += Safe(v.Content)
+			} else {
+				m.status = "Too long to paste: an answer holds 4,096 characters"
+			}
+		} else if m.pending != nil && m.denying {
+			if len(m.denyReason)+len(v.Content) <= 2048 {
+				m.denyReason += oneLineQuery(v.Content)
+			} else {
+				m.status = "Too long to paste: a reason holds 2,048 characters"
 			}
 		} else if m.palette {
 			if len(m.paletteQuery)+len(v.Content) <= 256 {
 				m.paletteQuery += oneLineQuery(v.Content)
 				m.paletteIndex = 0
 			}
-		} else if m.pending == nil && m.question == nil {
+		} else if m.pending == nil && m.question == nil && m.find == nil {
 			// While a run is active the composer queues a follow-up, so a
 			// paste must land there just like typed text.
 			m.insertInput(Safe(v.Content))
@@ -695,11 +732,17 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 		}
 		if key == "ctrl+d" {
 			if m.active {
+				m.quitAfterRun = true
 				m.cancelRun()
-				m.log += "\nCancelling; Ctrl+D exits after cleanup.\n"
 				return m, nil
 			}
 			return m, tea.Quit
+		}
+		if (m.question != nil || m.pending != nil && !m.denying) && time.Since(m.typedAt) < typingPause && (v.Text != "" || key == "enter") {
+			// Still typing the draft: these keys were not meant as an answer.
+			m.typedAt = time.Now()
+			m.insertInput(Safe(v.Text))
+			return m, nil
 		}
 		if m.question != nil {
 			m.questionKey(v)
@@ -790,13 +833,7 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 		if m.palette {
 			return m.paletteKey(v)
 		}
-		if m.keys.Direct == nil {
-			var c *core.Config
-			if m.a != nil {
-				c = &m.a.Config
-			}
-			m.keys = keymapFor(c)
-		}
+		m.resolveKeys()
 		if m.leader {
 			// Leader key, as in OpenCode: the next key selects an action.
 			m.leader = false
@@ -861,39 +898,22 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 				m.setEffort(strings.TrimPrefix(trimmed, "/effort"))
 				return m, nil
 			}
-			if strings.TrimSpace(prompt) == "/thinking" {
+			if m.viewCommand(prompt) {
+				return m, nil
+			}
+			if name, text, _ := strings.Cut(strings.TrimSpace(prompt), " "); name == "/steer" {
+				// The run it was meant for has ended: keep the words.
 				m.input, m.inputCursor = "", 0
-				m.toggleThinking()
+				m.insertInput(strings.TrimSpace(text))
+				m.status = "Nothing is running to steer; Enter sends this as a new message"
 				return m, nil
 			}
 			if trimmed := strings.TrimSpace(prompt); trimmed == "/exit" || trimmed == "/quit" {
-				m.input, m.inputCursor = "", 0
-				if m.active {
-					// Same rule as Ctrl+D: never leave a run mid-effect.
-					m.cancelRun()
-					m.log += "\nCancelling; Ctrl+D exits after cleanup.\n"
-					return m, nil
-				}
 				return m, tea.Quit
 			}
 			if trimmed := strings.TrimSpace(prompt); trimmed == "/rename" || strings.HasPrefix(trimmed, "/rename ") {
 				m.input, m.inputCursor = "", 0
 				m.renameSession(strings.TrimPrefix(trimmed, "/rename"))
-				return m, nil
-			}
-			if trimmed := strings.TrimSpace(prompt); trimmed == "/find" || strings.HasPrefix(trimmed, "/find ") {
-				m.input, m.inputCursor = "", 0
-				m.startFind(strings.TrimPrefix(trimmed, "/find"))
-				return m, nil
-			}
-			if strings.TrimSpace(prompt) == "/details" {
-				m.input, m.inputCursor = "", 0
-				m.toggleDetails()
-				return m, nil
-			}
-			if strings.TrimSpace(prompt) == "/timestamps" {
-				m.input, m.inputCursor = "", 0
-				m.toggleTimestamps()
 				return m, nil
 			}
 			if strings.TrimSpace(prompt) == "/changes" {
@@ -939,11 +959,6 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 				m.openStatus()
 				return m, nil
 			}
-			if strings.TrimSpace(prompt) == "/sidebar" {
-				m.input, m.inputCursor = "", 0
-				m.hideSidebar = !m.hideSidebar
-				return m, nil
-			}
 			if strings.TrimSpace(prompt) == "/help" || strings.TrimSpace(prompt) == "/palette" {
 				m.input = ""
 				m.palette, m.paletteQuery, m.paletteIndex = true, "", 0
@@ -966,7 +981,14 @@ func (m *model) Update(msg tea.Msg) (next tea.Model, command tea.Cmd) {
 					return m, tea.Quit
 				}
 				_, step := m.setupStep()
-				m.log = m.blocked + "\n\n" + strings.Fields(prompt)[0] + " can't run yet. Press Enter to " + step + "."
+				m.input, m.inputCursor = "", 0
+				notice := strings.Fields(prompt)[0] + " can't run yet. Press Enter to " + step + "."
+				if m.a != nil {
+					// The conversation so far stays readable.
+					m.log += "\n[notice] " + m.blocked + " " + notice + "\n"
+				} else {
+					m.log = m.blocked + "\n\n" + notice
+				}
 				return m, nil
 			}
 			if strings.TrimSpace(prompt) == "/commands" {
@@ -1310,7 +1332,9 @@ func (m *model) compactView() tea.View {
 		controls = "Enter " + step + "  ·  " + palette + "  ·  /settings  ·  Ctrl+D exit"
 	}
 	hints := fitHints(controls, width)
-	if hints != controls {
+	if urgent := m.urgentHint(); urgent != "" {
+		hints = fitHints(urgent, width)
+	} else if hints != controls {
 		// Too narrow for every hint: keep the two that matter most.
 		short := palette + "  ·  Ctrl+D exit"
 		if m.active {
@@ -1326,6 +1350,9 @@ func (m *model) compactView() tea.View {
 	if draft == "" && m.blocked != "" {
 		_, step := m.setupStep()
 		draft = "Press Enter to " + step
+	}
+	if draft == "" && len(m.queue) > 0 && m.queueHeld != "" {
+		draft = m.heldHint()
 	}
 	if len(draft) > 4096 {
 		draft = "… " + strings.ToValidUTF8(draft[len(draft)-4096:], "�")
@@ -1441,6 +1468,7 @@ func Run(a *agent.Agent, notice, draft string) error {
 		case d := <-response:
 			return d, nil
 		case <-ctx.Done():
+			m.withdraw(response)
 			return core.Decision{}, ctx.Err()
 		case <-m.closed:
 			return core.Decision{}, context.Canceled
@@ -1459,6 +1487,7 @@ func Run(a *agent.Agent, notice, draft string) error {
 		case result := <-response:
 			return result.reply, result.err
 		case <-ctx.Done():
+			m.withdraw(response)
 			return core.QuestionReply{}, ctx.Err()
 		case <-m.closed:
 			return core.QuestionReply{}, context.Canceled
@@ -1485,6 +1514,14 @@ func Run(a *agent.Agent, notice, draft string) error {
 		return &ChatNavigation{Action: m.navigation, Session: a.Store.ID, Project: a.Store.Project, Config: &a.Config, Backdrop: m.View().Content, Draft: m.input, BeforeTurn: m.forkBefore, RevertPrompt: m.revertPrompt, RevertOccurrence: m.revertOccurrence}
 	}
 	return e
+}
+
+// withdraw takes a prompt nobody waits for off the screen.
+func (m *model) withdraw(response any) {
+	select {
+	case m.events <- promptWithdrawnMsg{response}:
+	case <-m.closed:
+	}
 }
 
 // Setup steps a blocked chat can lead to.
@@ -1774,13 +1811,7 @@ func keymapFor(c *core.Config) core.Keymap {
 // keyLabel formats the first key bound to action for on-screen hints, such as
 // "Ctrl+B" or "Ctrl+X B" for a leader binding. It returns "" when unbound.
 func (m *model) keyLabel(action string) string {
-	if m.keys.Direct == nil {
-		var c *core.Config
-		if m.a != nil {
-			c = &m.a.Config
-		}
-		m.keys = keymapFor(c)
-	}
+	m.resolveKeys()
 	format := func(k string) string {
 		parts := strings.Split(k, "+")
 		for i, p := range parts {

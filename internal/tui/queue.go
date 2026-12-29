@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Sanidhya14321/goh/internal/commands"
 
@@ -12,13 +13,23 @@ import (
 // maxQueued bounds prompts typed while a run is active.
 const maxQueued = 5
 
+// typingPause is how long the keyboard must rest before a prompt that opened
+// while the user was typing takes keys as its answer.
+const typingPause = 600 * time.Millisecond
+
 type queuedSubmitMsg struct{}
 
 // activeKey edits the composer while a run is active. Enter queues the draft
 // (as in OpenCode's queued prompts), or with "/steer text" sends text into the
-// running run; shortcuts that would open dialogs stay
-// unavailable until the run ends. Esc cancels the run.
+// running run. Commands and shortcuts that only change the view work (see
+// liveEntries); those that open dialogs say they must wait. Esc cancels.
 func (m *model) activeKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if command, handled := m.activeShortcut(v.String()); handled {
+		return m, command
+	}
+	if m.fileCompletion != nil && m.fileCompletionKey(v.String()) {
+		return m, nil
+	}
 	switch v.String() {
 	case "esc":
 		m.cancelRun()
@@ -41,8 +52,9 @@ func (m *model) activeKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.input, m.inputCursor = "", 0
 			m.status = "running"
 			m.log += "\n[steer] " + Safe(firstLine(steer)) + "\n"
+		case m.viewCommand(prompt):
 		case commands.IsCommand(prompt):
-			m.status = "Commands run after this run finishes; the draft is kept"
+			m.status = strings.Fields(prompt)[0] + " works when this run has finished; the draft is kept"
 		case len(m.queue) >= maxQueued:
 			m.status = fmt.Sprintf("Queue full (%d prompts); the draft is kept", maxQueued)
 		default:
@@ -70,13 +82,19 @@ func (m *model) activeKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.input, m.inputCursor = "", 0
 	case "ctrl+w":
 		m.deleteWord()
+	case "tab":
+		m.completeSlash()
 	case "backspace":
 		m.deleteInput(true)
 	case "delete":
 		m.deleteInput(false)
 	default:
 		if v.Text != "" {
+			m.typedAt = time.Now()
 			m.insertInput(Safe(v.Text))
+			if v.Text == "@" && m.fileCompletion == nil {
+				return m, m.openFileCompletion()
+			}
 		}
 	}
 	return m, nil

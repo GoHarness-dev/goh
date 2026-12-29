@@ -29,6 +29,14 @@ func runEventLine(e core.Event) string {
 		Missing []string `json:"missing"`
 		Command string   `json:"command"`
 		Passed  bool     `json:"passed"`
+		Event   string   `json:"event"`
+		Tool    string   `json:"tool"`
+		Blocked bool     `json:"blocked"`
+		Exit    int      `json:"exit"`
+		Model   string   `json:"model"`
+		Kept    string   `json:"kept"`
+		Error   string   `json:"error"`
+		Agents  []string `json:"agents"`
 		Result  struct {
 			Content string `json:"content"`
 		} `json:"result"`
@@ -56,6 +64,26 @@ func runEventLine(e core.Event) string {
 		text = "command /" + strings.TrimPrefix(d.Name, "/")
 	case "images_attached":
 		text = plural(len(d.Paths), "image", "images") + " attached: " + strings.Join(d.Paths, ", ")
+	case "files_attached":
+		text = plural(len(d.Paths), "file", "files") + " attached: " + strings.Join(d.Paths, ", ")
+	case "agents_mentioned":
+		text = "asked for " + plural(len(d.Agents), "subagent", "subagents") + ": " + strings.Join(d.Agents, ", ")
+	case "steering_delivered":
+		text = "your message reached the model"
+	case "recovery_required":
+		text = "a tool was interrupted and may have changed something. Check the project, then exit and resume this session with --acknowledge-uncertain"
+	case "project_snapshot_failed":
+		text = "no whole-project snapshot for this run: " + d.Error
+	case "model_escalated":
+		text = "switched to " + d.Model + ": " + d.Reason
+		if d.Kept != "" {
+			text = "could not switch models, staying on " + d.Kept + ": " + d.Error
+		}
+	case "hook":
+		// A blocked call says so in its own result; a hook that passed is no news.
+		if !d.Blocked && d.Exit != 0 {
+			text = fmt.Sprintf("your %s hook exited with %d: %s", strings.ReplaceAll(d.Event, "_", " "), d.Exit, d.Command)
+		}
 	case "context_compacted":
 		how := "older steps were summarized"
 		switch {

@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"context"
 	"os"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -45,9 +47,16 @@ func wheelAsKey(msg tea.Msg) (key tea.KeyPressMsg, ok, handled bool) {
 	return key, false, false
 }
 
+// ownCancel reports whether message only says that the user's cancel worked;
+// the status line has said so already.
+func (m *model) ownCancel(message string) bool {
+	return m.cancelling && strings.TrimSpace(message) == context.Canceled.Error()
+}
+
 // cancelRun stops the active run, if one was started.
 func (m *model) cancelRun() {
 	if m.cancel != nil {
+		m.cancelling = m.active
 		m.cancel()
 	}
 }
