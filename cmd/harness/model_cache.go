@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 // Model lists are fetched from the provider. Opening /models again a moment

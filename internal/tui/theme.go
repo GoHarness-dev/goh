@@ -3,7 +3,7 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // palette holds trusted RGB triples ("r;g;b"). Only these values reach the

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 const titlePrompt = "Write a short title (at most 6 words) for the coding request below. Reply with the title only: no quotes, no punctuation at the end."

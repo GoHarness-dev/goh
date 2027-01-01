@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // summaryMarker starts the message that stands for the summarized history.

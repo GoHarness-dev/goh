@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/tools"
-	"github.com/Sanidhya14321/goh/internal/webfetch"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/webfetch"
 )
 
 // A large fetched page is also kept as an artifact, so a context window

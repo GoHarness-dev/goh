@@ -18,9 +18,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/platform"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 // goh watch reruns the project's tests when files change and settle. When

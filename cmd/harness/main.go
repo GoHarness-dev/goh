@@ -6,7 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/Sanidhya14321/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
 	"io"
 	"io/fs"
 	"os"
@@ -19,14 +19,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/formatters"
-	"github.com/Sanidhya14321/goh/internal/mcpclient"
-	agent "github.com/Sanidhya14321/goh/internal/runtime"
-	"github.com/Sanidhya14321/goh/internal/session"
-	"github.com/Sanidhya14321/goh/internal/structured"
-	"github.com/Sanidhya14321/goh/internal/tools"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/formatters"
+	"github.com/GoHarness-dev/goh/internal/mcpclient"
+	agent "github.com/GoHarness-dev/goh/internal/runtime"
+	"github.com/GoHarness-dev/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/structured"
+	"github.com/GoHarness-dev/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 var version = "0.1.0-dev"
@@ -100,7 +100,7 @@ var usage = func() string {
 			fmt.Fprintf(&b, "  %-11s %s\n", c[0], c[1])
 		}
 	}
-	b.WriteString("\nRun goh COMMAND --help for its flags. Docs: https://github.com/Sanidhya14321/goh/blob/main/docs/USER_GUIDE.md")
+	b.WriteString("\nRun goh COMMAND --help for its flags. Docs: https://github.com/GoHarness-dev/goh/blob/main/docs/USER_GUIDE.md")
 	return b.String()
 }()
 

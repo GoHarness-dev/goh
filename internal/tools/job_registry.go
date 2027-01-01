@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/platform"
 )
 
 // The job registry survives a hard kill of GoHarness so that background jobs

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 func TestSessionsPortableFileAndNoOverwrite(t *testing.T) {

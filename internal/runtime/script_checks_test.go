@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 // Checks written as scripts, as models wrote them on Terminal-Bench, count

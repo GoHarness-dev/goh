@@ -18,9 +18,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/localapi"
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/localapi"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 // Client talks to one server.

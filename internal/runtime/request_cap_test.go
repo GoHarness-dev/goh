@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/provider"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/provider"
+	"github.com/GoHarness-dev/goh/internal/tools"
 )
 
 // A provider that refuses a request as larger than its stated per-request

@@ -5,8 +5,8 @@ import (
 	"io"
 	"sort"
 
-	"github.com/Sanidhya14321/goh/internal/session"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 // writeSessionTable prints sessions newest first for people; the JSON form

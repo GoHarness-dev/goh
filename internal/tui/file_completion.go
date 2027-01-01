@@ -1,7 +1,7 @@
 package tui
 
 import (
-	"github.com/Sanidhya14321/goh/internal/ignore"
+	"github.com/GoHarness-dev/goh/internal/ignore"
 	"os"
 	"path"
 	"slices"

@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/platform"
 )
 
 // scratchEnv names a temporary folder outside the project. Without one,

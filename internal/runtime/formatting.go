@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/formatters"
-	"github.com/Sanidhya14321/goh/internal/snapshots"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/formatters"
+	"github.com/GoHarness-dev/goh/internal/snapshots"
+	"github.com/GoHarness-dev/goh/internal/tools"
 )
 
 func (a *Agent) snapshotDirectory() string {

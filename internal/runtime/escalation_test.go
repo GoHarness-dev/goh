@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 // Phase review P6-6: with model_roles.escalation set, the turns after the

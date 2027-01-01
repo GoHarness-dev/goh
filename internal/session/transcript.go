@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // WriteTranscript exports the saved conversation, including prompts that

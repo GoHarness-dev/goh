@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 // A subagent that reaches its time limit between actions gives the parent

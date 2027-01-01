@@ -2,7 +2,7 @@ package runtime
 
 import (
 	"context"
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 	"os"
 	"path/filepath"
 	"testing"

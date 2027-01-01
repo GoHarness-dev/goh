@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // TestRealClangd exercises a real language server end to end when clangd is

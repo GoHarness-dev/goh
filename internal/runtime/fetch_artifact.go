@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/Sanidhya14321/goh/internal/tools"
-	"github.com/Sanidhya14321/goh/internal/webfetch"
+	"github.com/GoHarness-dev/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/webfetch"
 )
 
 // fetchArtifactMin is the page size from which a fetched page is also kept

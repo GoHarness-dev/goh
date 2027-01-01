@@ -13,8 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	api "github.com/Sanidhya14321/goh/internal/provider"
+	"github.com/GoHarness-dev/goh/internal/core"
+	api "github.com/GoHarness-dev/goh/internal/provider"
 )
 
 // This fixture writes protocol frames independently of the product encoder/parser.

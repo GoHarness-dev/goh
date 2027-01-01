@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
-	"github.com/Sanidhya14321/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
 )
 
 // gradeEnv is the host environment for running model-edited code.

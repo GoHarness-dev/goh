@@ -4,7 +4,7 @@ import (
 	"context"
 	"path/filepath"
 
-	"github.com/Sanidhya14321/goh/internal/projectsnap"
+	"github.com/GoHarness-dev/goh/internal/projectsnap"
 )
 
 // ProjectSnapshotDir is where shadow repositories for whole-project

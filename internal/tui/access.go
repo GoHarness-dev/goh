@@ -3,8 +3,8 @@ package tui
 import (
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
 )
 
 // sessionAccess is the access level chosen for one chat session (Shift+Tab,

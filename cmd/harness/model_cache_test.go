@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 func TestModelListCache(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
 )
 
 func TestShellDescriptionReflectsSandbox(t *testing.T) {

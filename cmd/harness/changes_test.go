@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"github.com/Sanidhya14321/goh/internal/session"
-	"github.com/Sanidhya14321/goh/internal/snapshots"
+	"github.com/GoHarness-dev/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/snapshots"
 	"os"
 	"path/filepath"
 	"testing"

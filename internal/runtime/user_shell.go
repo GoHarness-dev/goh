@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/tools"
 )
 
 // RunShell runs a command the user typed as "!command", as in OpenCode. The

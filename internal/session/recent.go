@@ -3,7 +3,7 @@ package session
 import (
 	"encoding/json"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // MessageRecord is a journaled message with the record it came from: its

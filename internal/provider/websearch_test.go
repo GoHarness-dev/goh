@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 const searchMessage = `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Go 1.27.4 is current.","annotations":[` +

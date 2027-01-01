@@ -15,7 +15,7 @@
 package main
 
 import (
-	"github.com/Sanidhya14321/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
 
 	"bufio"
 	"context"

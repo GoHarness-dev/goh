@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/memory"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/memory"
+	"github.com/GoHarness-dev/goh/internal/tools"
 )
 
 const withdrawnNote = "This recalled note is no longer valid (deleted, its files changed, or memory was turned off) and has been withdrawn. Do not rely on it."

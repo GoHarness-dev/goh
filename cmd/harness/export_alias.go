@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 // exportAlias implements `goh export [ID] [flags]` and `goh import FILE`, the

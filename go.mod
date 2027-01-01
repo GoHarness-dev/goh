@@ -1,4 +1,4 @@
-module github.com/Sanidhya14321/goh
+module github.com/GoHarness-dev/goh
 
 go 1.27.5
 

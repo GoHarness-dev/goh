@@ -3,7 +3,7 @@ package tui
 import (
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 // renameSession handles "/rename title": it saves a title for the open

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 func lastFinished(t *testing.T, a *Agent) map[string]any {

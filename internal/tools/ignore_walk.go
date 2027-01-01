@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/ignore"
+	"github.com/GoHarness-dev/goh/internal/ignore"
 )
 
 // ignoreFilter applies .gitignore and .ignore rules during a walk, as

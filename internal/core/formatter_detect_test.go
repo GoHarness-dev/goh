@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	. "github.com/Sanidhya14321/goh/internal/core"
+	. "github.com/GoHarness-dev/goh/internal/core"
 
-	"github.com/Sanidhya14321/goh/internal/formatters"
+	"github.com/GoHarness-dev/goh/internal/formatters"
 )
 
 func TestWithDetectedFormatters(t *testing.T) {

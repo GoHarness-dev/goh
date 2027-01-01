@@ -1,6 +1,6 @@
 package runtime
 
-import "github.com/Sanidhya14321/goh/internal/provider"
+import "github.com/GoHarness-dev/goh/internal/provider"
 
 // SetReasoningEffort changes reasoning effort for this agent's later turns
 // ("" turns it off). Call it only between runs. The provider client is

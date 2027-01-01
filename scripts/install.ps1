@@ -1,8 +1,8 @@
 # Install goh on Windows:
-#   irm https://github.com/Sanidhya14321/goh/releases/latest/download/install.ps1 | iex
+#   irm https://github.com/GoHarness-dev/goh/releases/latest/download/install.ps1 | iex
 # Environment: GOH_VERSION, GOH_BASE_URL, GOH_INSTALL_DIR (default %LOCALAPPDATA%\Programs\goh)
 $ErrorActionPreference = 'Stop'
-$repo = 'Sanidhya14321/goh'
+$repo = 'GoHarness-dev/goh'
 $version = if ($env:GOH_VERSION) { $env:GOH_VERSION } else { 'latest' }
 if ($env:GOH_BASE_URL) { $base = $env:GOH_BASE_URL }
 elseif ($version -eq 'latest') { $base = "https://github.com/$repo/releases/latest/download" }

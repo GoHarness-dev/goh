@@ -8,9 +8,9 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/platform"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 const authUsage = "usage: goh auth login|switch|status|refresh|models|logout|list|store [file|keychain]|export FILE [VALID_FOR]"

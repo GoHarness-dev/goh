@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 var serverName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)

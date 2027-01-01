@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // A stream that goes silent ends as an interrupted stream after the idle

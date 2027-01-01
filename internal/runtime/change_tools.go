@@ -8,10 +8,10 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/formatters"
-	"github.com/Sanidhya14321/goh/internal/snapshots"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/formatters"
+	"github.com/GoHarness-dev/goh/internal/snapshots"
+	"github.com/GoHarness-dev/goh/internal/tools"
 )
 
 var snapshotIDPattern = regexp.MustCompile(`^[a-f0-9]{24}$`)

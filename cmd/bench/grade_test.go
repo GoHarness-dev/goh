@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 // Review: quoted --arm values are kept whole and never evaluated; names are

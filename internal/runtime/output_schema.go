@@ -1,6 +1,6 @@
 package runtime
 
-import "github.com/Sanidhya14321/goh/internal/structured"
+import "github.com/GoHarness-dev/goh/internal/structured"
 
 // checkOutputSchema validates the run's final reply against the configured
 // output schema and records the result in run_finished: structured_output

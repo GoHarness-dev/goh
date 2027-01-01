@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // circlesNotice starts the status notice for a run that repeats itself.

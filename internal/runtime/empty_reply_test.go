@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // Thinking models sometimes put their closing words in the reasoning channel

@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 const maxReplayTurns = 50

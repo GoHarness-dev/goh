@@ -5,7 +5,7 @@ import (
 	"os"
 	"sort"
 
-	"github.com/Sanidhya14321/goh/internal/snapshots"
+	"github.com/GoHarness-dev/goh/internal/snapshots"
 )
 
 // Checkpoint summarizes one saved file checkpoint for the UI.

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 func TestLatestPicksNewestForProject(t *testing.T) {

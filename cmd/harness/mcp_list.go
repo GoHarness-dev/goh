@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/mcpclient"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/mcpclient"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 // runMCP implements `goh mcp list|add|remove|login|logout`. list reports configuration

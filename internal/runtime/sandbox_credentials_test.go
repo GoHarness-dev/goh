@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/sandbox"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 // Phase review S1: a sandboxed command cannot read the usual credential

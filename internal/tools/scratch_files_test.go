@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/sandbox"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 func run(t *testing.T, e *Engine, name string, args map[string]any) Result {

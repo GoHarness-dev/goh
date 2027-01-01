@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/memory"
-	"github.com/Sanidhya14321/goh/internal/provider"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/memory"
+	"github.com/GoHarness-dev/goh/internal/provider"
 )
 
 // echoSummaryModel answers a compaction request by echoing everything it was

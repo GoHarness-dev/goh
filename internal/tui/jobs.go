@@ -5,8 +5,8 @@ import (
 
 	"encoding/json"
 	"fmt"
-	agent "github.com/Sanidhya14321/goh/internal/runtime"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	agent "github.com/GoHarness-dev/goh/internal/runtime"
+	"github.com/GoHarness-dev/goh/internal/tools"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"

@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const releaseRepo = "Sanidhya14321/goh"
+const releaseRepo = "GoHarness-dev/goh"
 
 // Upgrade sources; tests point them at a local server. GOH_BASE_URL (as for
 // the installers) names a directory holding the binaries and SHA256SUMS.

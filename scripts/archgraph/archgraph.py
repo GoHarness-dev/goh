@@ -15,7 +15,7 @@ Run from the repository root. Only the code is read; nothing is executed.
 """
 import argparse, json, os, re, subprocess, sys
 
-MODULE = 'github.com/Sanidhya14321/goh/'
+MODULE = 'github.com/GoHarness-dev/goh/'
 LAYERS = [
     ('entry', ['cmd/']),
     ('interface', ['internal/tui', 'internal/acp', 'internal/localapi', 'internal/remote']),

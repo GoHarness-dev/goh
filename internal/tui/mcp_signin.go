@@ -9,7 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/Sanidhya14321/goh/internal/mcpclient"
+	"github.com/GoHarness-dev/goh/internal/mcpclient"
 )
 
 // OpenBrowser shows a page in the user's browser, best effort, and reports

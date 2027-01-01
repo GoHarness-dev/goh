@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 // interactive reports whether standard input is a terminal.

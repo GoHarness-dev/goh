@@ -1,13 +1,13 @@
 #!/bin/sh
 # Install goh on macOS or Linux:
-#   curl -fsSL https://github.com/Sanidhya14321/goh/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/GoHarness-dev/goh/releases/latest/download/install.sh | sh
 # Environment:
 #   GOH_VERSION   release tag to install (default: latest)
 #   GOH_BASE_URL  directory that holds the binaries and SHA256SUMS (overrides GOH_VERSION)
 #   GOH_INSTALL_DIR  destination directory (default: $HOME/.local/bin)
 set -eu
 
-repo="Sanidhya14321/goh"
+repo="GoHarness-dev/goh"
 version="${GOH_VERSION:-latest}"
 if [ -n "${GOH_BASE_URL:-}" ]; then
 	base="$GOH_BASE_URL"

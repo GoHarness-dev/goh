@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/secretstore"
+	"github.com/GoHarness-dev/goh/internal/secretstore"
 )
 
 // Saved secrets (the ChatGPT account and provider keys) live either in a

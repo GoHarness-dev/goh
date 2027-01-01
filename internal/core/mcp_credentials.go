@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/platform"
 )
 
 // MCP sign-ins (OAuth tokens for remote MCP servers) are secrets like the
