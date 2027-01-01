@@ -6,8 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/tools"
 )
 
 // growingMCP offers mcp__s__one; calling it adds mcp__s__two.

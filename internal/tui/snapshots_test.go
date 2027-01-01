@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	agent "github.com/Sanidhya14321/goh/internal/runtime"
-	"github.com/Sanidhya14321/goh/internal/session"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/core"
+	agent "github.com/GoHarness-dev/goh/internal/runtime"
+	"github.com/GoHarness-dev/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 // C10: /snapshots shows each run's whole-project changes and the restore

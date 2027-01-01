@@ -3,14 +3,14 @@ package runtime
 import (
 	"context"
 	"encoding/json"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/snapshots"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/snapshots"
 )
 
 func formatterFixture(t *testing.T, root, body string) string {

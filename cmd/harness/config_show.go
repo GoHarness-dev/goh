@@ -9,8 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 // runConfigShow implements `goh config`, like `opencode debug config`: the

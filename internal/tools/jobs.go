@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Sanidhya14321/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
 	"io"
 	"os"
 	"os/exec"
@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/platform"
 )
 
 const (

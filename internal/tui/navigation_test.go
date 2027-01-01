@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // topRow renders and returns the first non-blank visible transcript row.

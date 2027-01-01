@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/skills"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/skills"
+	"github.com/GoHarness-dev/goh/internal/tools"
 )
 
 func (a *Agent) skillDefinition() core.Tool {

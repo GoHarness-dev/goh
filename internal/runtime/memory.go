@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/memory"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/memory"
+	"github.com/GoHarness-dev/goh/internal/tools"
 )
 
 func memoryDefinition() core.Tool {

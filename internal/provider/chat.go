@@ -22,7 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 const maxResponse = 16 << 20

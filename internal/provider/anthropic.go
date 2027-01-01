@@ -13,7 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // This original codec supports the explicit text/client-tool subset of the

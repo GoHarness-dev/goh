@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/platform"
 )
 
 // Damaged describes a session journal that cannot be opened.

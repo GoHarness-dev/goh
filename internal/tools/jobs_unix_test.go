@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 func TestJobStopKillsProcessTree(t *testing.T) {

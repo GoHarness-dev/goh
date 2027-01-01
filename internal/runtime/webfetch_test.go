@@ -2,13 +2,13 @@ package runtime
 
 import (
 	"context"
-	"github.com/Sanidhya14321/goh/internal/webfetch"
+	"github.com/GoHarness-dev/goh/internal/webfetch"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 func TestWebfetchRuntimeAdmissionAndPlanBoundary(t *testing.T) {

@@ -21,8 +21,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/tools"
 	"golang.org/x/net/html"
 	"golang.org/x/text/encoding/charmap"
 )
@@ -286,7 +286,7 @@ func (c *Client) fetch(ctx context.Context, raw json.RawMessage, full *string) t
 	if err != nil {
 		return fail("invalid webfetch request")
 	}
-	req.Header.Set("User-Agent", core.ProductName+"/"+core.ProductVersion+" webfetch (+https://github.com/Sanidhya14321/goh)")
+	req.Header.Set("User-Agent", core.ProductName+"/"+core.ProductVersion+" webfetch (+https://github.com/GoHarness-dev/goh)")
 	req.Header.Set("Accept", accept(a.Format))
 	resp, err := c.http.Do(req)
 	if err != nil {

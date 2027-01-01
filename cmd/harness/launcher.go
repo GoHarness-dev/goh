@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/rewind"
-	"github.com/Sanidhya14321/goh/internal/session"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/rewind"
+	"github.com/GoHarness-dev/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 func settingsText(path string) (string, error) {

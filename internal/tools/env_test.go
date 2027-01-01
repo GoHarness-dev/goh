@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 // An approved (or injected) command must not be able to read provider keys

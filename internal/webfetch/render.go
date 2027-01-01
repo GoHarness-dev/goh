@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/platform"
 )
 
 // Rendering runs a headless Chromium-family browser on the page, with every

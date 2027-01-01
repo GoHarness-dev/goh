@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/sandbox"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 )
 
 func TestMain(m *testing.M) {

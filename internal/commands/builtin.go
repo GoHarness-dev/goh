@@ -1,6 +1,6 @@
 package commands
 
-import "github.com/Sanidhya14321/goh/internal/core"
+import "github.com/GoHarness-dev/goh/internal/core"
 
 // Builtins are default commands; a command file or configured command with
 // the same name replaces them. They only expand to a prompt: the model then

@@ -3,7 +3,7 @@ package snapshots
 import (
 	"context"
 	"errors"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 	"os"
 	"os/exec"
 	"path/filepath"

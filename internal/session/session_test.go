@@ -2,7 +2,7 @@ package session
 
 import (
 	"encoding/json"
-	"github.com/Sanidhya14321/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/testutil"
 	"os"
 	"path/filepath"
 	"strings"

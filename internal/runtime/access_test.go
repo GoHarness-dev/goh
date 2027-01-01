@@ -8,9 +8,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/sandbox"
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/sandbox"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 // accessHarness returns a permission probe that reports whether a request

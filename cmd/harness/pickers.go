@@ -3,8 +3,8 @@ package main
 import (
 	"sort"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 func agentOptions(cfg core.Config) []tui.Option {

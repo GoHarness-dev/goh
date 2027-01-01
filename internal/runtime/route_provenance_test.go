@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/provider"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/provider"
 )
 
 // Handoff P1: a fallback's request cap never teaches the primary. The run

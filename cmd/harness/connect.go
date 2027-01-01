@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/platform"
-	"github.com/Sanidhya14321/goh/internal/provider"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/provider"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 // openBrowser shows address in the default browser, best effort. It

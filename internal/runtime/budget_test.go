@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/provider"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/provider"
 )
 
 // A capped run tells the model what is left at 50, 75 and 90 percent, once

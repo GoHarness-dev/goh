@@ -3,7 +3,7 @@ package tui
 import (
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // setEffort handles "/effort [level|off]" for this session

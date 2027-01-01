@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/Sanidhya14321/goh/internal/rewind"
-	"github.com/Sanidhya14321/goh/internal/session"
-	"github.com/Sanidhya14321/goh/internal/snapshots"
+	"github.com/GoHarness-dev/goh/internal/rewind"
+	"github.com/GoHarness-dev/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/snapshots"
 )
 
 func changes(args []string) error {

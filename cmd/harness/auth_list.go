@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"sort"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 // writeAuthList implements `goh auth list`, like `opencode auth list`: one row

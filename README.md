@@ -5,9 +5,9 @@ scripts and benchmarks, a local HTTP API and an ACP adapter for editors. It runs
 and Windows and works with a ChatGPT sign-in, OpenAI, Anthropic, and any OpenAI-compatible
 endpoint.
 
-[Latest stable release](https://github.com/Sanidhya14321/goh/releases/latest) ·
+[Latest stable release](https://github.com/GoHarness-dev/goh/releases/latest) ·
 [Website beta and benchmarks](https://goh-website-three.vercel.app) ·
-[GoHarness Desktop Beta source](https://github.com/Sanidhya14321/goh-desktop)
+[GoHarness Desktop Beta source](https://github.com/GoHarness-dev/goh-desktop)
 
 GoHarness Desktop Beta bundles a verified release of this engine. Check the [download page](https://goh-website-three.vercel.app/downloads/) for CLI and Desktop package availability.
 
@@ -41,13 +41,13 @@ GoHarness Desktop Beta bundles a verified release of this engine. Check the [dow
 macOS / Linux:
 
 ```sh
-curl -fsSL https://github.com/Sanidhya14321/goh/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/GoHarness-dev/goh/releases/latest/download/install.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://github.com/Sanidhya14321/goh/releases/latest/download/install.ps1 | iex
+irm https://github.com/GoHarness-dev/goh/releases/latest/download/install.ps1 | iex
 ```
 
 The installers verify the binary against `SHA256SUMS` and install to `~/.local/bin` (or
@@ -57,11 +57,11 @@ the destination.
 With a package manager (stable releases):
 
 ```sh
-brew tap sanidhya14321/goh https://github.com/Sanidhya14321/goh && brew install sanidhya14321/goh/goh
+brew tap goharness-dev/goh https://github.com/GoHarness-dev/goh && brew install goharness-dev/goh/goh
 ```
 
 ```powershell
-scoop bucket add goh https://github.com/Sanidhya14321/goh; scoop install goh/goh
+scoop bucket add goh https://github.com/GoHarness-dev/goh; scoop install goh/goh
 ```
 
 Update with `goh upgrade` (`--check` to only look, `--version TAG` for a specific release), or with
@@ -72,7 +72,7 @@ The binaries are not code-signed. The installers and package managers are unaffe
 downloaded with a browser needs `xattr -d com.apple.quarantine goh-darwin-*` on macOS, and Windows
 SmartScreen may ask for confirmation (More info, then Run anyway). Each release lists SHA-256
 checksums, a CycloneDX SBOM (`goh.cdx.json`) and GitHub build provenance
-(`gh attestation verify goh-darwin-arm64 --repo Sanidhya14321/goh`).
+(`gh attestation verify goh-darwin-arm64 --repo GoHarness-dev/goh`).
 
 ## Quick start
 

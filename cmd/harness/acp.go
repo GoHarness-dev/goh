@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/Sanidhya14321/goh/internal/acp"
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/acp"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 func runACP(args []string) error {

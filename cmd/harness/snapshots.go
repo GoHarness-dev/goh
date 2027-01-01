@@ -9,10 +9,10 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/Sanidhya14321/goh/internal/projectsnap"
-	"github.com/Sanidhya14321/goh/internal/runtime"
-	"github.com/Sanidhya14321/goh/internal/session"
-	"github.com/Sanidhya14321/goh/internal/tui"
+	"github.com/GoHarness-dev/goh/internal/projectsnap"
+	"github.com/GoHarness-dev/goh/internal/runtime"
+	"github.com/GoHarness-dev/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/tui"
 )
 
 const snapshotsUsage = "usage: goh snapshots list SESSION | diff SESSION RUN | restore SESSION RUN [--yes] | undo SESSION [--yes] [--session-dir DIR]"

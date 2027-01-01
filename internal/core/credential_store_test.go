@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/secretstore"
+	"github.com/GoHarness-dev/goh/internal/secretstore"
 )
 
 type fakeStore map[string][]byte

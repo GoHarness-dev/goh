@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // ModelsURL derives the provider's model-list URL from its configured chat

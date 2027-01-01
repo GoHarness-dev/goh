@@ -7,7 +7,7 @@ import (
 	"html"
 	"io"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 const htmlHead = `<!doctype html>

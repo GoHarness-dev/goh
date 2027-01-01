@@ -9,8 +9,8 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/provider"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/provider"
 )
 
 // listModels prints the models offered by the configured provider (one per

@@ -4,6 +4,10 @@ GoHarness releases, newest first. Dates are commit dates.
 Each entry lists user-visible changes; evidence for each is in
 [VERIFICATION.md](docs/development/VERIFICATION.md).
 
+## Unreleased
+
+- The project moved to the [GoHarness-dev](https://github.com/GoHarness-dev) organization, and the Go module is now `github.com/GoHarness-dev/goh`. Old GitHub links and `goh upgrade` from earlier versions keep working through redirects.
+
 ## 1.3.0 — 2026-12-29
 
 The terminal app answers every key, event and state while goh works, and shows that it is working.

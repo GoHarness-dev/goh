@@ -321,7 +321,7 @@ func ownMessage(msg tea.Msg) bool {
 	for t != nil && t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	return t != nil && strings.HasPrefix(t.PkgPath(), "github.com/Sanidhya14321/goh/")
+	return t != nil && strings.HasPrefix(t.PkgPath(), "github.com/GoHarness-dev/goh/")
 }
 
 // Dialogs opened over the chat keep their backdrop live; full-screen ones

@@ -3,7 +3,7 @@ package tui
 import (
 	"testing"
 
-	agent "github.com/Sanidhya14321/goh/internal/runtime"
+	agent "github.com/GoHarness-dev/goh/internal/runtime"
 )
 
 func TestRevertFromCountsLaterIdenticalPromptsAndRefusesWhileRunning(t *testing.T) {

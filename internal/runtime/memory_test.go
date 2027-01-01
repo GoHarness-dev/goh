@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/memory"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/memory"
 )
 
 func TestProjectMemoryRequiresOptInAndExplicitRecall(t *testing.T) {

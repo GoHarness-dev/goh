@@ -18,8 +18,9 @@ func TestGuardMemory(t *testing.T) {
 		limit uint64
 		want  bool
 	}{{40 << 20, true}, {4 << 30, false}} {
-		// A child of the shell holds about 100 MB for a moment.
-		cmd := exec.Command("/bin/sh", "-c", `(x=$(head -c 100000000 /dev/zero | tr '\0' 'a'); sleep 1.5); true`)
+		// A child of the shell holds about 100 MB while it sleeps. The true after
+		// sleep stops dash from replacing that child with sleep, which frees it.
+		cmd := exec.Command("/bin/sh", "-c", `(x=$(head -c 100000000 /dev/zero | tr '\0' 'a'); sleep 1.5; true); true`)
 		NewGroup(cmd)
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)

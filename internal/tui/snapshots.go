@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Sanidhya14321/goh/internal/projectsnap"
-	agent "github.com/Sanidhya14321/goh/internal/runtime"
+	"github.com/GoHarness-dev/goh/internal/projectsnap"
+	agent "github.com/GoHarness-dev/goh/internal/runtime"
 )
 
 // showSnapshots lists what each run changed according to whole-project

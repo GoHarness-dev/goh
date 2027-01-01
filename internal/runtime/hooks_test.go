@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/testutil"
-	"github.com/Sanidhya14321/goh/internal/tools"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/testutil"
+	"github.com/GoHarness-dev/goh/internal/tools"
 )
 
 func writeHook(t *testing.T, dir, name, body string) string {

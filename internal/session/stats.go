@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/platform"
+	"github.com/GoHarness-dev/goh/internal/platform"
 )
 
 // ModelUsage totals reported tokens for one model.

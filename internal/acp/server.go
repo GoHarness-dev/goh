@@ -15,10 +15,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Sanidhya14321/goh/internal/core"
-	"github.com/Sanidhya14321/goh/internal/mcpclient"
-	agent "github.com/Sanidhya14321/goh/internal/runtime"
-	"github.com/Sanidhya14321/goh/internal/session"
+	"github.com/GoHarness-dev/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/mcpclient"
+	agent "github.com/GoHarness-dev/goh/internal/runtime"
+	"github.com/GoHarness-dev/goh/internal/session"
 )
 
 const maxFrame = 512 << 10

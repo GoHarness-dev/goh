@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // A 413 that states the provider's per-request cap (Groq's free tier) is

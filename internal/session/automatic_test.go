@@ -3,7 +3,7 @@ package session
 import (
 	"testing"
 
-	"github.com/Sanidhya14321/goh/internal/core"
+	"github.com/GoHarness-dev/goh/internal/core"
 )
 
 // Messages GoHarness writes itself (checks, repair requests, pinned

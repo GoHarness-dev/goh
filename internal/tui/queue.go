@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sanidhya14321/goh/internal/commands"
+	"github.com/GoHarness-dev/goh/internal/commands"
 
 	tea "charm.land/bubbletea/v2"
 )
