@@ -4,9 +4,12 @@ GoHarness releases, newest first. Dates are commit dates.
 Each entry lists user-visible changes; evidence for each is in
 [VERIFICATION.md](docs/development/VERIFICATION.md).
 
-## Unreleased
+## 1.3.1 — 2027-01-02
+
+GoHarness has a new home. The program itself works as in 1.3.0.
 
 - The project moved to the [GoHarness-dev](https://github.com/GoHarness-dev) organization, and the Go module is now `github.com/GoHarness-dev/goh`. Old GitHub links and `goh upgrade` from earlier versions keep working through redirects.
+- Build attestations are tied to the new address: verify this release with `--repo GoHarness-dev/goh`. The attestations of 1.3.0 and earlier may no longer be found; their `SHA256SUMS` still apply.
 
 ## 1.3.0 — 2026-12-29
 
